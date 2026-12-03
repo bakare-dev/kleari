@@ -41,7 +41,7 @@ CI fails if it is out of date or a licence can't be combined with Kleari's.
 | Rust | cfb | 0.14.0 | MIT | [3ce3e2561c6a](#3ce3e2561c6a) | https://github.com/mdsteele/rust-cfb |
 | Rust | cfg-if | 1.0.5 | MIT OR Apache-2.0 | [954f335b8baf](#954f335b8baf), [84e1bbfebd74](#84e1bbfebd74) | https://github.com/rust-lang/cfg-if |
 | Rust | chrono | 0.4.45 | MIT OR Apache-2.0 | [ce4a94c006fa](#ce4a94c006fa) | https://github.com/chronotope/chrono |
-| Rust | cookie | 0.18.2 | MIT OR Apache-2.0 | [c859d211879e](#c859d211879e), [47c8d25246e6](#47c8d25246e6) | https://github.com/SergioBenitez/cookie-rs |
+| Rust | cookie | 0.18.3 | MIT OR Apache-2.0 | [c859d211879e](#c859d211879e), [47c8d25246e6](#47c8d25246e6) | https://github.com/SergioBenitez/cookie-rs |
 | Rust | core-foundation | 0.10.1 | MIT OR Apache-2.0 | [954f335b8baf](#954f335b8baf), [3bfacc197ff2](#3bfacc197ff2) | https://github.com/servo/core-foundation-rs |
 | Rust | core-foundation | 0.9.4 | MIT OR Apache-2.0 | [954f335b8baf](#954f335b8baf), [3bfacc197ff2](#3bfacc197ff2) | https://github.com/servo/core-foundation-rs |
 | Rust | core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 | [954f335b8baf](#954f335b8baf), [3bfacc197ff2](#3bfacc197ff2) | https://github.com/servo/core-foundation-rs |
@@ -92,7 +92,7 @@ CI fails if it is out of date or a licence can't be combined with Kleari's.
 | Rust | foreign-types | 0.5.0 | MIT/Apache-2.0 | [6dc0e068dcf3](#6dc0e068dcf3), [c9067b1cc20b](#c9067b1cc20b) | https://github.com/sfackler/foreign-types |
 | Rust | foreign-types-macros | 0.2.4 | MIT/Apache-2.0 | [6dc0e068dcf3](#6dc0e068dcf3), [c9067b1cc20b](#c9067b1cc20b) | https://github.com/sfackler/foreign-types |
 | Rust | foreign-types-shared | 0.3.1 | MIT/Apache-2.0 | [6dc0e068dcf3](#6dc0e068dcf3), [c9067b1cc20b](#c9067b1cc20b) | https://github.com/sfackler/foreign-types |
-| Rust | form_urlencoded | 1.2.2 | MIT OR Apache-2.0 | [954f335b8baf](#954f335b8baf), [33ed9a8ecf55](#33ed9a8ecf55) | https://github.com/servo/rust-url |
+| Rust | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | [954f335b8baf](#954f335b8baf), [33ed9a8ecf55](#33ed9a8ecf55) | https://github.com/servo/rust-url |
 | Rust | futures-channel | 0.3.34 | MIT OR Apache-2.0 | [27480f391bd9](#27480f391bd9), [b420d8add23b](#b420d8add23b) | https://github.com/rust-lang/futures-rs |
 | Rust | futures-core | 0.3.34 | MIT OR Apache-2.0 | [27480f391bd9](#27480f391bd9), [b420d8add23b](#b420d8add23b) | https://github.com/rust-lang/futures-rs |
 | Rust | futures-io | 0.3.34 | MIT OR Apache-2.0 | [27480f391bd9](#27480f391bd9), [b420d8add23b](#b420d8add23b) | https://github.com/rust-lang/futures-rs |
@@ -289,7 +289,7 @@ CI fails if it is out of date or a licence can't be combined with Kleari's.
 | Rust | typenum | 1.20.1 | MIT OR Apache-2.0 | [db11fec99467](#db11fec99467), [65dc2a869ff7](#65dc2a869ff7), [87ebb37988ef](#87ebb37988ef) | https://github.com/paholg/typenum |
 | Rust | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | [85ad950cce87](#85ad950cce87), [30fefc3a7d6a](#30fefc3a7d6a), [361d79129578](#361d79129578) | https://github.com/dtolnay/unicode-ident |
 | Rust | untrusted | 0.9.0 | ISC | [a1fff3442978](#a1fff3442978) | https://github.com/briansmith/untrusted |
-| Rust | url | 2.5.8 | MIT OR Apache-2.0 | [954f335b8baf](#954f335b8baf), [7a8093fb4a93](#7a8093fb4a93) | https://github.com/servo/rust-url |
+| Rust | url | 2.5.9 | MIT OR Apache-2.0 | [954f335b8baf](#954f335b8baf), [7a8093fb4a93](#7a8093fb4a93) | https://github.com/servo/rust-url |
 | Rust | urlpattern | 0.6.0 | MIT | [f2459c4b106b](#f2459c4b106b) | https://github.com/denoland/rust-urlpattern |
 | Rust | utf8_iter | 1.0.4 | Apache-2.0 OR MIT | [76c0e37c107d](#76c0e37c107d), [283ea6cc2997](#283ea6cc2997), [7dc2f6402447](#7dc2f6402447) | https://github.com/hsivonen/utf8_iter |
 | Rust | uuid | 1.28.0 | Apache-2.0 OR MIT | [954f335b8baf](#954f335b8baf), [11cd7e6caed4](#11cd7e6caed4) | https://github.com/uuid-rs/uuid |
@@ -2183,7 +2183,7 @@ SOFTWARE.
 
 ### 33ed9a8ecf55
 
-Shipped with: form_urlencoded 1.2.2.
+Shipped with: form_urlencoded 1.2.3.
 
 ```text
 Copyright (c) 2013-2016 The rust-url developers
@@ -3150,7 +3150,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### 47c8d25246e6
 
-Shipped with: cookie 0.18.2.
+Shipped with: cookie 0.18.3.
 
 ```text
 Copyright (c) 2017 Sergio Benitez
@@ -6351,7 +6351,7 @@ limitations under the License.
 
 ### 7a8093fb4a93
 
-Shipped with: idna 1.1.0, percent-encoding 2.3.2, url 2.5.8.
+Shipped with: idna 1.1.0, percent-encoding 2.3.2, url 2.5.9.
 
 ```text
 Copyright (c) 2013-2025 The rust-url developers
@@ -7553,7 +7553,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### 954f335b8baf
 
-Shipped with: atomic-waker 1.1.2, autocfg 1.5.1, base64 0.21.7, base64 0.23.1, bitflags 1.3.2, bitflags 2.13.2, bs58 0.5.1, camino 1.2.6, cc 1.8.0, cfg-if 1.0.5, core-foundation 0.10.1, core-foundation 0.9.4, core-foundation-sys 0.8.7, core-graphics 0.25.0, core-graphics-types 0.2.0, crossbeam-channel 0.5.17, crossbeam-utils 0.8.23, displaydoc 0.2.7, equivalent 1.0.3, errno 0.3.14, fastrand 2.5.0, filetime 0.2.29, find-msvc-tools 0.1.14, flate2 1.1.10, fnv 1.0.7, form_urlencoded 1.2.2, glob 0.3.4, hashbrown 0.12.3, hashbrown 0.17.1, heck 0.5.0, html5ever 0.39.0, httparse 1.10.1, hyper-rustls 0.27.10, idna 1.1.0, idna_adapter 1.2.2, indexmap 1.9.3, indexmap 2.14.2, keyboard-types 0.8.3, lock_api 0.4.14, log 0.4.34, markup5ever 0.39.0, mime 0.3.17, muda 0.20.0, num-traits 0.2.19, once_cell 1.21.4, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, pkg-config 0.3.34, png 0.18.1, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11, rustc_version 0.4.1, rustix 1.1.6, rustls 0.23.46, scopeguard 1.2.0, security-framework 3.7.0, security-framework-sys 2.17.0, serde_with 3.24.0, serde_with_macros 3.24.0, servo_arc 0.4.3, smallvec 1.16.3, socket2 0.6.5, stable_deref_trait 1.2.1, string_cache 0.9.0, string_cache_codegen 0.6.1, system-configuration 0.7.0, system-configuration-sys 0.6.0, tar 0.4.46, tempfile 3.27.0, tendril 0.5.1, tray-icon 0.25.1, url 2.5.8, uuid 1.28.0, vcpkg 0.2.15, version_check 0.9.5, web_atoms 0.2.6, window-vibrancy 0.8.1, wry 0.57.0, xattr 1.7.0.
+Shipped with: atomic-waker 1.1.2, autocfg 1.5.1, base64 0.21.7, base64 0.23.1, bitflags 1.3.2, bitflags 2.13.2, bs58 0.5.1, camino 1.2.6, cc 1.8.0, cfg-if 1.0.5, core-foundation 0.10.1, core-foundation 0.9.4, core-foundation-sys 0.8.7, core-graphics 0.25.0, core-graphics-types 0.2.0, crossbeam-channel 0.5.17, crossbeam-utils 0.8.23, displaydoc 0.2.7, equivalent 1.0.3, errno 0.3.14, fastrand 2.5.0, filetime 0.2.29, find-msvc-tools 0.1.14, flate2 1.1.10, fnv 1.0.7, form_urlencoded 1.2.3, glob 0.3.4, hashbrown 0.12.3, hashbrown 0.17.1, heck 0.5.0, html5ever 0.39.0, httparse 1.10.1, hyper-rustls 0.27.10, idna 1.1.0, idna_adapter 1.2.2, indexmap 1.9.3, indexmap 2.14.2, keyboard-types 0.8.3, lock_api 0.4.14, log 0.4.34, markup5ever 0.39.0, mime 0.3.17, muda 0.20.0, num-traits 0.2.19, once_cell 1.21.4, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, pkg-config 0.3.34, png 0.18.1, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11, rustc_version 0.4.1, rustix 1.1.6, rustls 0.23.46, scopeguard 1.2.0, security-framework 3.7.0, security-framework-sys 2.17.0, serde_with 3.24.0, serde_with_macros 3.24.0, servo_arc 0.4.3, smallvec 1.16.3, socket2 0.6.5, stable_deref_trait 1.2.1, string_cache 0.9.0, string_cache_codegen 0.6.1, system-configuration 0.7.0, system-configuration-sys 0.6.0, tar 0.4.46, tempfile 3.27.0, tendril 0.5.1, tray-icon 0.25.1, url 2.5.9, uuid 1.28.0, vcpkg 0.2.15, version_check 0.9.5, web_atoms 0.2.6, window-vibrancy 0.8.1, wry 0.57.0, xattr 1.7.0.
 
 ```text
 Apache License
@@ -9984,7 +9984,7 @@ THE SOFTWARE.
 
 ### c859d211879e
 
-Shipped with: cookie 0.18.2.
+Shipped with: cookie 0.18.3.
 
 ```text
 Apache License
