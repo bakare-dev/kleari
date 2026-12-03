@@ -8,7 +8,7 @@ const guides: Record<AccessKind, { title: string; why: string; steps: readonly s
     title: "Turn on Full Disk Access",
     why: "Lets Kleari measure folders macOS protects (Mail, Safari, the Trash, other apps’ data). Kleari still only reads them.",
     steps: [
-      "Click Open System Settings below. It opens Privacy & Security › Full Disk Access.",
+      "Open System Settings at Privacy & Security › Full Disk Access.",
       "Find Kleari in the list. If it isn’t there, click the + button under the list, open Applications, choose Kleari and click Open.",
       "Turn the switch next to Kleari on. macOS may ask for your Mac’s password or Touch ID.",
       "If macOS says Kleari must quit and reopen, choose Quit & Reopen (or quit Kleari and open it again).",
@@ -18,7 +18,7 @@ const guides: Record<AccessKind, { title: string; why: string; steps: readonly s
     title: "Turn on Accessibility for Kleari",
     why: "Lets the Mouse module change how your mouse wheel and buttons work, and keyboard cleaning hold every key while you wipe. Kleari never keeps or sends what you type.",
     steps: [
-      "Click Open System Settings below. It opens Privacy & Security › Accessibility.",
+      "Open System Settings at Privacy & Security › Accessibility.",
       "Find Kleari in the list. If it isn’t there, click +, open Applications, choose Kleari and click Open.",
       "Turn the switch next to Kleari on, and enter your password or use Touch ID if asked.",
       "Come back to Kleari: it notices by itself within a few seconds.",
@@ -28,7 +28,7 @@ const guides: Record<AccessKind, { title: string; why: string; steps: readonly s
     title: "Allow Kleari to remove apps",
     why: "macOS asks before one app moves another app to the Trash.",
     steps: [
-      "Click Open System Settings below. It opens Privacy & Security › App Management.",
+      "Open System Settings at Privacy & Security › App Management.",
       "Find Kleari and turn its switch on. If it isn’t listed, click +, open Applications and choose Kleari.",
       "Enter your password or use Touch ID if asked, then come back and choose Remove again.",
       "An app an administrator installed may still need removing in Finder: drag it to the Trash there.",
@@ -38,7 +38,7 @@ const guides: Record<AccessKind, { title: string; why: string; steps: readonly s
     title: "Allow Kleari to control this app",
     why: "Kleari asks a browser for its tabs, or Finder to empty the Trash, only when you choose it.",
     steps: [
-      "Click Open System Settings below. It opens Privacy & Security › Automation.",
+      "Open System Settings at Privacy & Security › Automation.",
       "Find Kleari in the list and click the arrow or the name to show the apps under it.",
       "Turn on the switch for the app (Safari, Google Chrome, Finder, …).",
       "Come back to Kleari and try again. If Kleari isn’t listed yet, try once first: macOS then asks, and you can choose OK.",
@@ -48,7 +48,7 @@ const guides: Record<AccessKind, { title: string; why: string; steps: readonly s
     title: "Allow Kleari to read a folder",
     why: "macOS asks before an app reads Desktop, Documents or Downloads.",
     steps: [
-      "Click Open System Settings below. It opens Privacy & Security › Files and Folders.",
+      "Open System Settings at Privacy & Security › Files and Folders.",
       "Find Kleari and click it to show the folders under it.",
       "Turn on the folders you want Kleari to read (for example Downloads).",
       "Come back to Kleari and scan again.",
@@ -58,7 +58,7 @@ const guides: Record<AccessKind, { title: string; why: string; steps: readonly s
     title: "Allow Kleari’s notifications",
     why: "Kleari only notifies what you turn on in Settings › Notifications.",
     steps: [
-      "Click Open System Settings below. It opens Notifications.",
+      "Open System Settings at Notifications.",
       "Scroll to Kleari in the list of apps and click it.",
       "Turn on Allow notifications, and choose Banners or Alerts.",
     ],
@@ -67,7 +67,7 @@ const guides: Record<AccessKind, { title: string; why: string; steps: readonly s
     title: "Manage what opens at login",
     why: "macOS keeps the list of apps that open when you log in, and items that run in the background.",
     steps: [
-      "Click Open System Settings below. It opens General › Login Items & Extensions.",
+      "Open System Settings at General › Login Items & Extensions.",
       "Under Open at Login, add or remove apps with + and −.",
       "Under Allow in the Background (or App Background Activity), turn off items you don’t want running.",
     ],

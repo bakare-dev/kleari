@@ -44,7 +44,7 @@ export function DisclaimerNotice({ settings }: { settings: Settings }) {
           </div>
         </div>
         <p className="v2-dialog-text">
-          Nothing happens to your files without your OK: Kleari shows you what it will do first, and anything it moves waits in quarantine so you can put it back. It’s
+          Nothing happens to your files without your OK: Kleari shows you what it will do first, and you can restore anything it puts in quarantine. It’s
           provided as is, without a formal warranty.
         </p>
         <button type="button" className="v2-link" onClick={() => void openLegalDocument("disclaimer").catch(() => setNote("The disclaimer couldn’t be opened; it’s in DISCLAIMER.md on GitHub."))}>

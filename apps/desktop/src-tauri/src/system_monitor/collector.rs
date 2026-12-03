@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use sysinfo::{
     CpuRefreshKind, DiskRefreshKind, Disks, MemoryRefreshKind, Pid, ProcessRefreshKind,
@@ -10,8 +10,11 @@ use sysinfo::{
 };
 
 use super::battery::read_battery;
+use super::fresh::Fresh;
 use super::processes::{self, CpuBaseline, ProcessSummary, RawProcess};
-use super::{unix_time_ms, RawCpu, RawDisk, RawSample, Reading, UnavailableReason};
+use super::{
+    to_metrics, unix_time_ms, RawCpu, RawDisk, RawSample, Reading, SystemMetrics, UnavailableReason,
+};
 
 /// Derived app names per process identity `(pid, start_time)`. Executable paths are never
 /// kept: only the name derived from them.
@@ -28,7 +31,11 @@ pub struct SystemSampler {
     process_baseline: CpuBaseline,
     last_processes: Reading<ProcessSummary>,
     app_names: AppNames,
+    fresh: Fresh<SystemMetrics>,
 }
+
+/// Windows asking within this long of each other share one snapshot.
+const FRESH_FOR: Duration = Duration::from_secs(4);
 
 impl SystemSampler {
     /// Takes the initial CPU and process samples. CPU readings become available once
@@ -60,7 +67,19 @@ impl SystemSampler {
             process_baseline,
             last_processes,
             app_names,
+            fresh: Fresh::new(FRESH_FOR),
         }
+    }
+
+    /// The last metrics if they are under 4 s old, otherwise a new snapshot.
+    pub fn metrics_fresh(&mut self) -> SystemMetrics {
+        let now = Instant::now();
+        if let Some(metrics) = self.fresh.current(now) {
+            return metrics;
+        }
+        let metrics = to_metrics(&self.sample());
+        self.fresh.store(now, metrics.clone());
+        metrics
     }
 
     pub fn sample(&mut self) -> RawSample {

@@ -5,6 +5,9 @@
 import { parsePreview, type CleanupPreview } from "./cleanup";
 import { ContractError, nonNegativeInteger, nullable, oneOf, record } from "./systemMetrics";
 
+export const leftoverKinds = ["preferences", "caches", "supportData", "other"] as const;
+export type LeftoverKind = (typeof leftoverKinds)[number];
+
 export interface LeftoverEntry {
   /** Set for a leftover of an app that is gone: what Send to review sends. */
   reviewId: string | null;
@@ -15,6 +18,8 @@ export interface LeftoverEntry {
   bytes: number;
   lowerBound: boolean;
   modifiedMs: number | null;
+  /** What sort of thing it is, so the page can group it. */
+  kind: LeftoverKind;
 }
 
 export interface AppEntry {
@@ -100,6 +105,7 @@ function leftover(value: unknown, field: string): LeftoverEntry {
     bytes: nonNegativeInteger(fields.bytes, `${field}.bytes`),
     lowerBound: boolean(fields.lowerBound, `${field}.lowerBound`),
     modifiedMs: nullable(fields.modifiedMs, (ms) => nonNegativeInteger(ms, `${field}.modifiedMs`)),
+    kind: oneOf(leftoverKinds, fields.kind, `${field}.kind`),
   };
 }
 

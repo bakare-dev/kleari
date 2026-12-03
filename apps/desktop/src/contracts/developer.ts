@@ -3,9 +3,9 @@
 
 import { ContractError, nonNegativeInteger, nullable, oneOf, record } from "./systemMetrics";
 
-export type ProjectStack = "node" | "nextJs" | "rust" | "maven" | "gradle" | "python" | "cocoaPods" | "flutter" | "php";
+export type ProjectStack = "node" | "nextJs" | "rust" | "maven" | "gradle" | "python" | "cocoaPods" | "flutter" | "php" | "go";
 
-export const projectStacks: readonly ProjectStack[] = ["node", "nextJs", "rust", "maven", "gradle", "python", "cocoaPods", "flutter", "php"];
+export const projectStacks: readonly ProjectStack[] = ["node", "nextJs", "rust", "maven", "gradle", "python", "cocoaPods", "flutter", "php", "go"];
 
 export interface MeasuredPart {
   /** Empty for the combined rest. */
@@ -43,6 +43,8 @@ export interface ProjectResult {
   lastCommitMs: number | null;
   /** A file in it, or the folder, was open in some app when scanned; nothing is suggested. */
   inUse: boolean;
+  /** Its dependency folders are over 1 GB and more than twice its other build folders. */
+  largeDependencies: boolean;
   bytes: number;
   folders: BuildFolder[];
 }
@@ -203,6 +205,7 @@ export function parseDeveloperScan(payload: unknown): DeveloperScan {
         stack: oneOf(projectStacks, project.stack, `projects[${index}].stack`),
         lastCommitMs: nullable(project.lastCommitMs, (time) => nonNegativeInteger(time, `projects[${index}].lastCommitMs`)),
         inUse: boolean(project.inUse, `projects[${index}].inUse`),
+        largeDependencies: boolean(project.largeDependencies, `projects[${index}].largeDependencies`),
         bytes,
         folders,
       };

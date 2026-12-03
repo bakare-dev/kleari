@@ -5,6 +5,7 @@
 //! stored; the result goes to the window that asked.
 
 // Cleanup reuses the catalog, project search, Docker read and safe measuring.
+pub(crate) mod android;
 pub(crate) mod catalog;
 pub(crate) mod docker;
 mod measure;
@@ -85,6 +86,9 @@ pub struct ProjectResult {
     /// before anything moves.
     pub in_use: bool,
     pub bytes: u64,
+    /// Its dependency folders are over 1 GB and over twice its other build folders.
+    /// Information only; it doesn't change what can be removed.
+    pub large_dependencies: bool,
     pub folders: Vec<BuildFolder>,
 }
 
@@ -256,6 +260,30 @@ pub fn scan(
     open: Option<&OpenPaths>,
     cancel: &AtomicBool,
     started_at_ms: u64,
+    progress: impl FnMut(ScanProgress),
+) -> DeveloperScan {
+    scan_with(
+        &crate::apps::app_folders(home),
+        home,
+        added,
+        excluded,
+        open,
+        cancel,
+        started_at_ms,
+        progress,
+    )
+}
+
+/// `scan`, with Android Studio looked for in `app_folders`.
+#[allow(clippy::too_many_arguments)]
+fn scan_with(
+    app_folders: &[PathBuf],
+    home: Option<&Path>,
+    added: &[PathBuf],
+    excluded: &[PathBuf],
+    open: Option<&OpenPaths>,
+    cancel: &AtomicBool,
+    started_at_ms: u64,
     mut progress: impl FnMut(ScanProgress),
 ) -> DeveloperScan {
     let started = std::time::Instant::now();
@@ -263,7 +291,7 @@ pub fn scan(
     // node_modules, so the store and the projects aren't counted twice.
     let mut links = Links::default();
     let mut review = Vec::new();
-    let caches = caches(
+    let mut caches = caches(
         home,
         excluded,
         &mut links,
@@ -272,6 +300,23 @@ pub fn scan(
         &mut review,
         &mut progress,
     );
+    // The Android SDK and emulators can be sent to removal only without Android Studio;
+    // checked again when they are prepared and before they move.
+    if caches
+        .iter()
+        .any(|cache| android::managed_by_studio(cache.id))
+        && !android::studio_absent(home, app_folders)
+    {
+        review.retain(
+            |item| !matches!(item.kind, ReviewKind::Cache(id) if android::managed_by_studio(id)),
+        );
+        for cache in caches
+            .iter_mut()
+            .filter(|cache| android::managed_by_studio(cache.id))
+        {
+            cache.review_id = None;
+        }
+    }
 
     let roots: Vec<PathBuf> = search_roots(home, added)
         .into_iter()
@@ -332,6 +377,11 @@ pub fn scan(
                 .map(|folder| folder.measured.bytes)
                 .fold(0_u64, u64::saturating_add);
             if bytes > 0 {
+                let dependency_bytes = folders
+                    .iter()
+                    .filter(|folder| projects::is_dependency_folder(&folder.name))
+                    .map(|folder| folder.measured.bytes)
+                    .fold(0_u64, u64::saturating_add);
                 let outputs: Vec<PathBuf> = folders
                     .iter()
                     .map(|folder| project.path.join(&folder.name))
@@ -343,6 +393,10 @@ pub fn scan(
                     last_commit_ms: project.last_commit_ms,
                     in_use: open_paths::in_use(open, &project.path, &outputs, home),
                     bytes,
+                    large_dependencies: projects::large_dependencies(
+                        dependency_bytes,
+                        bytes.saturating_sub(dependency_bytes),
+                    ),
                     folders,
                 });
             }
@@ -631,6 +685,174 @@ mod tests {
             |_| {},
         );
         assert!(all.projects.is_empty());
+        std::fs::remove_dir_all(&home).expect("cleanup");
+    }
+
+    /// A fake home with one folder per ecosystem; returns it canonical.
+    fn ecosystem_home(tag: &str) -> PathBuf {
+        let home = std::env::temp_dir().join(format!("kleari-eco-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::canonicalize(&home).expect("canonical")
+    }
+
+    fn write(home: &Path, relative: &str, bytes: usize) {
+        let path = home.join(relative);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("folders");
+        std::fs::write(&path, vec![1_u8; bytes]).expect("file");
+    }
+
+    /// The home-folder caches a scan listed, by ID with their locations.
+    fn home_caches(scan: &DeveloperScan) -> Vec<(&'static str, Vec<String>)> {
+        let mut found: Vec<_> = scan
+            .caches
+            .iter()
+            .filter(|cache| cache.locations.iter().all(|path| path.starts_with('~')))
+            .map(|cache| (cache.id, cache.locations.clone()))
+            .collect();
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn build_tool_and_package_caches_in_a_fake_home_are_found_where_the_tools_keep_them() {
+        let home = ecosystem_home("caches");
+        for (relative, id) in [
+            (".m2/repository/org/lib.jar", "maven"),
+            (".gradle/caches/modules-2/files.bin", "gradle"),
+            ("Library/Caches/pypoetry/cache/a", "poetry"),
+            ("Library/Caches/pip/http/a", "pip"),
+            ("go/pkg/mod/github.com/x/y@v1/y.go", "goModules"),
+            ("Library/Caches/Homebrew/downloads/a", "homebrew"),
+            (".cargo/git/db/repo", "cargoGit"),
+            (".cargo/registry/cache/a.crate", "cargo"),
+        ] {
+            write(&home, relative, 1_200_000);
+            assert!(catalog::CACHES.iter().any(|cache| cache.id == id), "{id}");
+        }
+        let cancel = AtomicBool::new(false);
+        let scan = scan(Some(&home), &[], &[], None, &cancel, 0, |_| {});
+        let found = home_caches(&scan);
+        let ids: Vec<&str> = found.iter().map(|(id, _)| *id).collect();
+        assert_eq!(
+            ids,
+            [
+                "cargo",
+                "cargoGit",
+                "goModules",
+                "gradle",
+                "homebrew",
+                "maven",
+                "pip",
+                "poetry"
+            ]
+        );
+        let location = |id: &str| {
+            found
+                .iter()
+                .find(|(found, _)| *found == id)
+                .map(|(_, locations)| locations.clone())
+                .expect(id)
+        };
+        assert_eq!(location("maven"), ["~/.m2/repository"]);
+        assert_eq!(location("gradle"), ["~/.gradle/caches"]);
+        assert_eq!(location("poetry"), ["~/Library/Caches/pypoetry"]);
+        assert_eq!(location("goModules"), ["~/go/pkg/mod"]);
+        assert_eq!(location("homebrew"), ["~/Library/Caches/Homebrew"]);
+        assert_eq!(location("cargoGit"), ["~/.cargo/git"]);
+        // Each of these can be sent to review (it has a single location).
+        assert!(scan.caches.iter().all(|cache| cache.review_id.is_some()
+            || !cache.locations.iter().all(|path| path.starts_with('~'))));
+        std::fs::remove_dir_all(&home).expect("cleanup");
+    }
+
+    #[test]
+    fn android_folders_are_listed_and_sized_and_policy_defaults_to_inspect_only() {
+        use crate::cleanup::policy::{self, Eligibility, Facts, Kind, WhyNot};
+        let home = ecosystem_home("android");
+        write(&home, ".android/avd/Pixel.avd/userdata.img", 1_500_000);
+        write(
+            &home,
+            "Library/Android/sdk/platforms/android-35/a.jar",
+            1_300_000,
+        );
+        let cancel = AtomicBool::new(false);
+        let scan = scan(Some(&home), &[], &[], None, &cancel, 0, |_| {});
+        let found = home_caches(&scan);
+        assert_eq!(
+            found,
+            [
+                ("androidAvd", vec!["~/.android/avd".to_owned()]),
+                ("androidSdk", vec!["~/Library/Android/sdk".to_owned()]),
+            ]
+        );
+        assert!(scan
+            .caches
+            .iter()
+            .all(|cache| cache.measured.bytes >= 1_000_000));
+        for id in ["androidAvd", "androidSdk"] {
+            let facts = Facts {
+                name: id,
+                running_app: None,
+                xcode_running: false,
+                simulator_running: false,
+                lockfile: false,
+                project_active: false,
+                idle_days: 0,
+                larger_than: 0,
+                same_volume: true,
+                owner_removed: false,
+                android_studio_absent: false,
+            };
+            let assessment = policy::assess(&Kind::Catalog(id), &facts);
+            assert_eq!(assessment.eligibility, Eligibility::InspectOnly, "{id}");
+            assert_eq!(
+                assessment.why_not,
+                Some(WhyNot::ManageInAndroidStudio),
+                "{id}"
+            );
+        }
+        std::fs::remove_dir_all(&home).expect("cleanup");
+    }
+
+    #[test]
+    fn maven_gradle_python_and_go_projects_report_their_build_folders_and_the_flag() {
+        let home = ecosystem_home("projects");
+        write(&home, "Code/mvn/pom.xml", 10);
+        write(&home, "Code/mvn/target/classes/A.class", 50_000);
+        write(&home, "Code/gradle/build.gradle.kts", 10);
+        write(&home, "Code/gradle/build/out.jar", 60_000);
+        write(&home, "Code/gradle/.gradle/state", 5_000);
+        write(&home, "Code/py/pyproject.toml", 10);
+        write(&home, "Code/py/poetry.lock", 10);
+        write(&home, "Code/py/.venv/lib/site.py", 70_000);
+        write(&home, "Code/gosvc/go.mod", 10);
+        write(&home, "Code/gosvc/vendor/modules.txt", 80_000);
+        let cancel = AtomicBool::new(false);
+        let scan = scan(Some(&home), &[], &[], None, &cancel, 0, |_| {});
+        let summary = |name: &str| {
+            let project = scan
+                .projects
+                .iter()
+                .find(|project| project.name == name)
+                .unwrap_or_else(|| panic!("{name}"));
+            let mut folders: Vec<&str> = project
+                .folders
+                .iter()
+                .map(|folder| folder.name.as_str())
+                .collect();
+            folders.sort_unstable();
+            (project.stack, folders, project.large_dependencies)
+        };
+        assert_eq!(summary("mvn"), (Stack::Maven, vec!["target"], false));
+        assert_eq!(
+            summary("gradle"),
+            (Stack::Gradle, vec![".gradle", "build"], false)
+        );
+        assert_eq!(summary("py"), (Stack::Python, vec![".venv"], false));
+        assert_eq!(summary("gosvc"), (Stack::Go, vec!["vendor"], false));
+        let json = serde_json::to_value(&scan.projects[0]).expect("json");
+        assert!(json["largeDependencies"].is_boolean());
         std::fs::remove_dir_all(&home).expect("cleanup");
     }
 }

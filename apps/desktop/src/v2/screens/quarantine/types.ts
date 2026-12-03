@@ -40,6 +40,8 @@ export interface QuarantineBatch {
   id: string;
   title: string;
   sub: string;
+  /** "Moved to quarantine 3 days ago (30 Nov 2026, 09:15)". */
+  moved: string;
   isNew?: boolean;
   items: readonly QuarantineItem[];
 }

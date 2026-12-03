@@ -4,6 +4,7 @@ import { approveCleanupPreview, deleteCleanupPreview, restoreQuarantineItems, re
 import { storageErrorText } from "../storage/format";
 import { errorKind } from "../cleanup/useCleanupScan";
 import { whyNotText } from "../cleanup/cleanupView";
+import { savedDataWarning } from "../developer/entryRules";
 import { Button, IconTile, Modal } from "../../v2/ui/components";
 import { Glyph } from "../../v2/ui/icons";
 import { Picture } from "../../v2/ui/Picture";
@@ -256,6 +257,7 @@ function Sheet({ phase, onConfirm, onClose, onUndo }: { phase: Exclude<Phase, { 
   const held = phase.preview.items.filter((item) => item.state !== "planned");
   const size = formatGb(sum(planned, (item) => item.bytes) / 1e9);
   const working = phase.kind === "working" ? phase.mode : null;
+  const lost = savedDataWarning(planned);
   return (
     <>
       <h2 id="removal-title" className="v2-dialog-title">
@@ -266,6 +268,7 @@ function Sheet({ phase, onConfirm, onClose, onUndo }: { phase: Exclude<Phase, { 
           {plural(planned.length, "item")}, {size}. Delete them for good, or move them to quarantine if you might want them back.
         </p>
       )}
+      {lost !== null && <p className="v2-dialog-text" role="note">{lost}.</p>}
       <ul className="removal-list" aria-label="What will be removed">
         {[...planned, ...held].map((item) => (
           <ItemRow key={item.id} item={item} />

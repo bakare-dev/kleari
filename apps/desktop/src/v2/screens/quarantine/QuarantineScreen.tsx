@@ -15,6 +15,7 @@ import {
   useToast,
 } from "../../ui/components";
 import { formatGb, plural, sum } from "../../ui/format";
+import { CONFLICT_TEXT, RETENTION_TEXT } from "../../../features/cleanup/recoveryText";
 import { headingIdFor, hrefFor } from "../../shell/routes";
 import { actionable, chooseFolderHint, type DeleteJob, type QuarantineBatch, type QuarantineItem, type QuarantineItemStatus, type RestoreOutcome, type RestoreReason } from "./types";
 import "./quarantine.css";
@@ -27,6 +28,8 @@ interface QuarantineScreenProps {
   deleted: ReadonlySet<string>;
   job: DeleteJob | null;
   oldest: string;
+  /** "Free space on this Mac: 250 GB"; absent when it couldn’t be read. */
+  freeSpace?: string | null;
   /** Why quarantine can't be shown or changed now (its history is unreadable); nothing moved. */
   unavailable?: { text: string; folder: string } | null;
   onRestore: (items: readonly QuarantineItem[]) => Promise<RestoreOutcome>;
@@ -166,14 +169,14 @@ export function QuarantineScreen(props: QuarantineScreenProps) {
       {/* Only the list of batches scrolls; the totals and the note stay put, as on Processes. */}
       <div className="q-body">
         <section aria-label="Quarantine summary" className="v2-grid-3">
-          <StatCard size="lg" tone="orange" icon="quarantine" label="Held in quarantine" value={formatGb(sum(held, (item) => item.gb))} sub="Still using space on this Mac" />
+          <StatCard size="lg" tone="orange" icon="quarantine" label="Held in quarantine" value={formatGb(sum(held, (item) => item.gb))} sub={props.freeSpace ? `Still using space on this Mac · ${props.freeSpace}` : "Still using space on this Mac"} />
           <StatCard size="lg" tone="blue" icon="list" label="Items" value={String(held.length)} sub={`Across ${plural(visible.length, "cleanup")}`} />
           <StatCard size="lg" tone="indigo" icon="clock" label="Oldest item" value={props.oldest} sub="Kept until you decide" />
         </section>
 
         <div className="v2-info-strip">
           <StatusMark tone="info" />
-          <span>Kleari never empties quarantine on its own. Restores never overwrite a file that is already in the original place.</span>
+          <span><strong>Retention.</strong> {RETENTION_TEXT} Restores never overwrite a file that is already in the original place.</span>
         </div>
 
         {props.unavailable && (
@@ -210,6 +213,7 @@ export function QuarantineScreen(props: QuarantineScreenProps) {
                     <h2>{batch.title}</h2>
                     {batch.isNew && <span className="v2-new-badge">NEW</span>}
                   </span>
+                  <span className="v2-card-note">{batch.moved}</span>
                   <span className="v2-card-note">{batch.sub}</span>
                 </div>
                 <span className="q-batch-size">{formatGb(sum(open, (item) => item.gb))}</span>
@@ -226,6 +230,7 @@ export function QuarantineScreen(props: QuarantineScreenProps) {
                       <span className="v2-row-text">
                         <span className="v2-row-title">{item.name}</span>
                         <span className="v2-row-sub">From <span className="v2-mono">{item.from}</span></span>
+                        {item.status === "conflict" && !done && <span className="v2-row-sub">{CONFLICT_TEXT}</span>}
                       </span>
                       <span className="q-size">{formatGb(item.gb)}</span>
                       <span className="q-status">
@@ -337,7 +342,7 @@ export function QuarantineScreen(props: QuarantineScreenProps) {
           </ul>
           <label className={`v2-ack v2-ack-danger${acknowledged ? " on" : ""}`}>
             <input type="checkbox" checked={acknowledged} onChange={() => setAcknowledged(!acknowledged)} />
-            <span>I understand these {picked.length} items will be deleted for good.</span>
+            <span>I understand {picked.length === 1 ? "this item" : `these ${plural(picked.length, "item")}`} will be deleted for good.</span>
           </label>
           <div className="v2-dialog-actions q-delete-actions">
             <Button variant="secondary" onClick={() => setDialog(null)}>Cancel</Button>

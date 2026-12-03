@@ -307,7 +307,7 @@ fn saved_preferences_round_trip_and_unusable_ones_fall_back_to_the_defaults() {
     assert_eq!(load(&db).source, "saved");
     let bad = Preferences {
         retention_days: 7,
-        ..chosen
+        ..chosen.clone()
     };
     assert_eq!(save(&db, &bad), Err(SaveError::Invalid));
     assert_eq!(load(&db).preferences, chosen);
@@ -334,6 +334,8 @@ fn checks<'a>(
         cancel,
         keep: &|_| true,
         excluded: &[],
+        app_folders: &[],
+        reread_open: &|| Some(NOTHING_OPEN.clone()),
     }
 }
 
@@ -423,11 +425,30 @@ fn the_policy_separates_risk_from_eligibility() {
         Kind::OldFile,
         Kind::SimulatorDevice,
         Kind::Catalog("simulatorRuntimes"),
+        Kind::Catalog("androidAvd"),
+        Kind::Catalog("androidSdk"),
     ] {
         assert_eq!(
             policy::assess(&inspect, &facts("x")).eligibility,
             Eligibility::InspectOnly,
             "{inspect:?}"
+        );
+    }
+
+    // Android emulator data and the SDK are never offered; the caches are like other caches.
+    for id in ["androidAvd", "androidSdk"] {
+        assert_eq!(
+            policy::assess(&Kind::Catalog(id), &facts("x")).why_not,
+            Some(WhyNot::ManageInAndroidStudio),
+            "{id}"
+        );
+    }
+    for id in ["poetry", "cargoGit"] {
+        let cache = policy::assess(&Kind::Catalog(id), &facts("x"));
+        assert_eq!(
+            (cache.risk, cache.eligibility),
+            (Risk::Low, Eligibility::Eligible),
+            "{id}"
         );
     }
 
@@ -2225,4 +2246,491 @@ fn build_folders_in_added_folders_keep_the_home_folders_protections() {
         "/Users/someone/.ssh/x/node_modules",
         "/Users/someone/.ssh"
     ));
+}
+
+fn review_candidate(path: &str, bytes: u64) -> Candidate {
+    let path = PathBuf::from(path);
+    Candidate {
+        id: path.display().to_string(),
+        kind: Kind::LargeFile,
+        identity: crate::quarantine::Identity {
+            dev: 1,
+            ino: 1,
+            is_dir: false,
+        },
+        name: display_name_of(&path),
+        location: String::new(),
+        path,
+        bytes,
+        files: 1,
+        lower_bound: false,
+        modified_ms: None,
+        assessment: policy::assess(&Kind::LargeFile, &facts("x")),
+        facts: StoredFacts::default(),
+        source: Source::Scan,
+        project: None,
+    }
+}
+
+fn reviewed(candidates: Vec<Candidate>) -> Vec<(String, u64)> {
+    let state = CleanupState::default();
+    let info = ScanInfo {
+        mode: ScanMode::Deep,
+        started_at_ms: 0,
+        cancelled: false,
+    };
+    state.set_scan(info, candidates);
+    state
+        .review()
+        .findings
+        .into_iter()
+        .map(|finding| (finding.id, finding.bytes))
+        .collect()
+}
+
+#[test]
+fn a_finding_inside_another_findings_folder_is_not_counted_twice() {
+    let result = reviewed(vec![
+        review_candidate("/h/Library/Caches/App/big.bin", 500),
+        review_candidate("/h/Library/Caches/App", 900),
+        review_candidate("/h/Movies/a.mov", 100),
+    ]);
+    assert_eq!(
+        result,
+        vec![
+            ("/h/Library/Caches/App".to_owned(), 900),
+            ("/h/Movies/a.mov".to_owned(), 100),
+        ]
+    );
+}
+
+#[test]
+fn a_shared_string_prefix_is_not_nesting() {
+    let result = reviewed(vec![
+        review_candidate("/a/b", 10),
+        review_candidate("/a/b2", 20),
+    ]);
+    assert_eq!(
+        result,
+        vec![("/a/b2".to_owned(), 20), ("/a/b".to_owned(), 10)]
+    );
+}
+
+#[test]
+fn equal_paths_are_listed_once() {
+    let mut twin = review_candidate("/a/b", 10);
+    twin.id = "twin".to_owned();
+    let result = reviewed(vec![review_candidate("/a/b", 10), twin]);
+    assert_eq!(result, vec![("/a/b".to_owned(), 10)]);
+}
+
+#[test]
+fn findings_without_overlap_keep_their_order_by_size_then_name() {
+    let result = reviewed(vec![
+        review_candidate("/x/c", 5),
+        review_candidate("/x/a", 5),
+        review_candidate("/y/z", 50),
+    ]);
+    assert_eq!(
+        result,
+        vec![
+            ("/y/z".to_owned(), 50),
+            ("/x/a".to_owned(), 5),
+            ("/x/c".to_owned(), 5)
+        ]
+    );
+}
+
+#[test]
+fn moving_a_folder_also_removes_what_the_scan_listed_inside_it() {
+    let state = CleanupState::default();
+    let info = ScanInfo {
+        mode: ScanMode::Deep,
+        started_at_ms: 0,
+        cancelled: false,
+    };
+    state.set_scan(
+        info,
+        vec![
+            review_candidate("/h/Library/Caches/App", 900),
+            review_candidate("/h/Library/Caches/App/big.bin", 500),
+            review_candidate("/h/Movies/a.mov", 100),
+        ],
+    );
+    state.remove(&["/h/Library/Caches/App".to_owned()]);
+    let left: Vec<String> = state
+        .review()
+        .findings
+        .into_iter()
+        .map(|finding| finding.id)
+        .collect();
+    assert_eq!(left, vec!["/h/Movies/a.mov".to_owned()]);
+}
+
+#[test]
+fn a_scans_findings_are_counted_once_before_anything_is_made_from_them() {
+    let kept = super::without_nested_items(vec![
+        review_candidate("/h/Library/Caches/App/big.bin", 500),
+        review_candidate("/h/Library/Caches/App", 900),
+        review_candidate("/h/Movies/a.mov", 100),
+    ]);
+    let total: u64 = kept.iter().map(|item| item.bytes).sum();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(total, 1000);
+}
+
+#[test]
+fn the_android_sdk_is_check_first_without_android_studio() {
+    let absent = Facts {
+        android_studio_absent: true,
+        ..facts("sdk")
+    };
+    let sdk = Kind::Catalog("androidSdk");
+    let offered = policy::assess(&sdk, &absent);
+    assert_eq!(
+        (offered.risk, offered.eligibility, offered.why_not),
+        (Risk::Medium, Eligibility::Eligible, None)
+    );
+    let open = policy::assess(
+        &sdk,
+        &Facts {
+            project_active: true,
+            ..absent.clone()
+        },
+    );
+    assert_eq!(
+        (open.eligibility, open.why_not),
+        (Eligibility::NotNow, Some(WhyNot::OpenInApp))
+    );
+    // Facts that say nothing about Android Studio count it as installed.
+    assert_eq!(
+        policy::assess(&sdk, &facts("sdk")).why_not,
+        Some(WhyNot::ManageInAndroidStudio)
+    );
+}
+
+#[test]
+fn emulators_are_check_first_without_android_studio_and_held_while_one_runs() {
+    let avd = Kind::Catalog("androidAvd");
+    let absent = Facts {
+        android_studio_absent: true,
+        ..facts("avd")
+    };
+    let offered = policy::assess(&avd, &absent);
+    assert_eq!(
+        (offered.risk, offered.eligibility, offered.why_not),
+        (Risk::Medium, Eligibility::Eligible, None)
+    );
+    let running = policy::assess(
+        &avd,
+        &Facts {
+            project_active: true,
+            ..absent
+        },
+    );
+    assert_eq!(
+        (running.eligibility, running.why_not),
+        (Eligibility::NotNow, Some(WhyNot::OpenInApp))
+    );
+    assert_eq!(
+        policy::assess(&avd, &facts("avd")).why_not,
+        Some(WhyNot::ManageInAndroidStudio)
+    );
+}
+
+/// The prepared emulators item is held the same ways the SDK is.
+#[test]
+fn prepared_emulators_are_held_when_one_runs_or_android_studio_is_installed() {
+    let home = Home::new("avd-held");
+    let image = home.write(".android/avd/Pixel.avd/userdata.img", 2_000_000);
+    let history = home.history();
+    let home_path = home.home();
+    let applications = home_path.join("Applications");
+    fs::create_dir_all(&applications).expect("apps");
+    let apps = [applications.clone()];
+    let eligibility = |open: Option<&OpenPaths>| {
+        let items = android_items(
+            &home_path,
+            &history,
+            &apps,
+            open,
+            "androidAvd",
+            ".android/avd",
+        );
+        (items[0].assessment.eligibility, items[0].assessment.why_not)
+    };
+    assert_eq!(
+        eligibility(Some(&NOTHING_OPEN)),
+        (Eligibility::Eligible, None)
+    );
+    assert_eq!(
+        eligibility(Some(&OpenPaths::from_paths(vec![image]))),
+        (Eligibility::NotNow, Some(WhyNot::OpenInApp))
+    );
+    install_studio(&applications);
+    assert_eq!(
+        eligibility(Some(&NOTHING_OPEN)),
+        (
+            Eligibility::InspectOnly,
+            Some(WhyNot::ManageInAndroidStudio)
+        )
+    );
+}
+
+/// The whole selection passes, then something changes before the item's own turn: the last
+/// look, just before the move or delete, still catches it.
+#[test]
+fn emulators_are_looked_at_again_just_before_they_move_or_are_deleted() {
+    let home = Home::new("avd-last-look");
+    let image = home.write(".android/avd/Pixel.avd/userdata.img", 2_000_000);
+    let history = home.history();
+    let home_path = home.home();
+    let applications = home_path.join("Applications");
+    fs::create_dir_all(&applications).expect("apps");
+    let apps = [applications.clone()];
+    let state = CleanupState::default();
+    let ids = state.add_direct(android_items(
+        &home_path,
+        &history,
+        &apps,
+        Some(&NOTHING_OPEN),
+        "androidAvd",
+        ".android/avd",
+    ));
+    let cancel = AtomicBool::new(false);
+    let started = || Some(OpenPaths::from_paths(vec![image.clone()]));
+    let installed = || {
+        install_studio(&applications);
+        Some(NOTHING_OPEN.clone())
+    };
+    let unread = || None;
+    let looks: [&dyn Fn() -> Option<OpenPaths>; 3] = [&started, &installed, &unread];
+    for reread_open in looks {
+        let checks = Checks {
+            app_folders: &apps,
+            reread_open,
+            ..self::checks(&home_path, &history, &cancel, &[])
+        };
+        let preview = execute::create_preview(&state, &ids, &checks, now_ms());
+        assert_eq!(preview.items[0].state, PlannedState::Planned);
+        assert_eq!(preview.items[0].tool, Some("androidAvd"));
+        let outcome = execute::delete_now(
+            &state,
+            &preview.id,
+            &checks,
+            &history,
+            "page",
+            now_ms,
+            |_| {},
+        );
+        let execute::DeleteNowOutcome::Finished { items, .. } = outcome else {
+            panic!("checked per item: {outcome:?}");
+        };
+        assert!(matches!(
+            items[0].state,
+            execute::DeleteState::Failed { .. }
+        ));
+        assert!(image.exists());
+
+        let _ = fs::remove_dir_all(applications.join("Android Studio.app"));
+        let preview = execute::create_preview(&state, &ids, &checks, now_ms());
+        let outcome = execute::approve(
+            &state,
+            &preview.id,
+            &checks,
+            &history,
+            "sent",
+            now_ms,
+            |_| {},
+        );
+        let ApproveOutcome::Finished { items, .. } = outcome else {
+            panic!("checked per item: {outcome:?}");
+        };
+        assert!(matches!(items[0].state, execute::MoveState::Failed { .. }));
+        assert!(image.exists());
+        let _ = fs::remove_dir_all(applications.join("Android Studio.app"));
+    }
+}
+
+/// The Developer page's SDK item, prepared with Android Studio looked for in `apps`.
+fn sdk_items(
+    home: &Path,
+    history: &History,
+    apps: &[PathBuf],
+    open: Option<&OpenPaths>,
+) -> Vec<Candidate> {
+    android_items(
+        home,
+        history,
+        apps,
+        open,
+        "androidSdk",
+        "Library/Android/sdk",
+    )
+}
+
+fn android_items(
+    home: &Path,
+    history: &History,
+    apps: &[PathBuf],
+    open: Option<&OpenPaths>,
+    id: &'static str,
+    folder: &str,
+) -> Vec<Candidate> {
+    let path = home.join(folder);
+    let item = crate::developer::ReviewItem {
+        id: id.to_owned(),
+        kind: crate::developer::ReviewKind::Cache(id),
+        stat: stat_path(&path).expect("stat"),
+        measured: crate::developer::Measured {
+            bytes: 2_000_000,
+            files: 1,
+            lower_bound: false,
+            parts: Vec::new(),
+            newest_modified_s: 0,
+        },
+        path,
+    };
+    super::intake::Intake {
+        home,
+        running: &[],
+        open,
+        store_dev: history.store.volume(),
+        now_ms: now_ms(),
+        excluded: &[],
+    }
+    .developer_items(vec![item], apps)
+}
+
+fn install_studio(applications: &Path) {
+    let contents = applications.join("Android Studio.app/Contents");
+    fs::create_dir_all(&contents).expect("bundle");
+    fs::write(
+        contents.join("Info.plist"),
+        "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict>\
+         <key>CFBundleIdentifier</key><string>com.google.android.studio</string></dict></plist>",
+    )
+    .expect("plist");
+}
+
+#[test]
+fn the_sdk_is_held_when_android_studio_is_installed_or_something_in_it_is_open() {
+    let home = Home::new("sdk-held");
+    let adb = home.write("Library/Android/sdk/platform-tools/adb", 2_000_000);
+    let history = home.history();
+    let home_path = home.home();
+    let applications = home_path.join("Applications");
+    fs::create_dir_all(&applications).expect("apps");
+    let apps = [applications.clone()];
+    let eligibility = |open: Option<&OpenPaths>| {
+        let items = sdk_items(&home_path, &history, &apps, open);
+        (items[0].assessment.eligibility, items[0].assessment.why_not)
+    };
+    assert_eq!(
+        eligibility(Some(&NOTHING_OPEN)),
+        (Eligibility::Eligible, None)
+    );
+    let held = (Eligibility::NotNow, Some(WhyNot::OpenInApp));
+    assert_eq!(eligibility(Some(&OpenPaths::from_paths(vec![adb]))), held);
+    // Unread, it counts as in use.
+    assert_eq!(eligibility(None), held);
+    install_studio(&applications);
+    assert_eq!(
+        eligibility(Some(&NOTHING_OPEN)),
+        (
+            Eligibility::InspectOnly,
+            Some(WhyNot::ManageInAndroidStudio)
+        )
+    );
+}
+
+#[test]
+fn android_studio_and_open_files_are_checked_again_at_preview_and_before_the_sdk_moves() {
+    let home = Home::new("sdk-move");
+    let adb = home.write("Library/Android/sdk/platform-tools/adb", 2_000_000);
+    let history = home.history();
+    let home_path = home.home();
+    let applications = home_path.join("Applications");
+    fs::create_dir_all(&applications).expect("apps");
+    let apps = [applications.clone()];
+    let state = CleanupState::default();
+    let ids = state.add_direct(sdk_items(&home_path, &history, &apps, Some(&NOTHING_OPEN)));
+    let cancel = AtomicBool::new(false);
+    let checks = Checks {
+        app_folders: &apps,
+        ..checks(&home_path, &history, &cancel, &[])
+    };
+    let planned = |checks: &Checks<'_>| {
+        execute::create_preview(&state, &ids, checks, now_ms()).items[0].state
+    };
+
+    // Opened since the page prepared it.
+    let open = OpenPaths::from_paths(vec![adb.clone()]);
+    let now_open = Checks {
+        open: Some(&open),
+        app_folders: &apps,
+        ..self::checks(&home_path, &history, &cancel, &[])
+    };
+    assert_eq!(planned(&now_open), PlannedState::NotEligible);
+
+    // Android Studio installed between the preview and the approval: nothing moves or goes.
+    let preview = execute::create_preview(&state, &ids, &checks, now_ms());
+    assert_eq!(preview.items[0].state, PlannedState::Planned);
+    install_studio(&applications);
+    let outcome = execute::approve(
+        &state,
+        &preview.id,
+        &checks,
+        &history,
+        "sent",
+        now_ms,
+        |_| {},
+    );
+    assert!(matches!(outcome, ApproveOutcome::Stale { .. }));
+    assert!(adb.exists());
+    assert_eq!(planned(&checks), PlannedState::NotEligible);
+    fs::remove_dir_all(applications.join("Android Studio.app")).expect("uninstall");
+    let preview = execute::create_preview(&state, &ids, &checks, now_ms());
+    install_studio(&applications);
+    let outcome = execute::delete_now(
+        &state,
+        &preview.id,
+        &checks,
+        &history,
+        "page",
+        now_ms,
+        |_| {},
+    );
+    assert!(matches!(outcome, execute::DeleteNowOutcome::Stale { .. }));
+    assert!(adb.exists());
+
+    // Gone again: it moves into quarantine.
+    fs::remove_dir_all(applications.join("Android Studio.app")).expect("uninstall");
+    let preview = execute::create_preview(&state, &ids, &checks, now_ms());
+    let outcome = execute::approve(
+        &state,
+        &preview.id,
+        &checks,
+        &history,
+        "sent",
+        now_ms,
+        |_| {},
+    );
+    assert!(matches!(outcome, ApproveOutcome::Finished { .. }));
+    assert!(!adb.exists());
+}
+
+#[test]
+fn cleanup_scans_never_list_android_folders() {
+    let home = Home::new("sdk-scan");
+    home.write("Library/Android/sdk/platforms/a.jar", 3_000_000);
+    home.write(".android/avd/Pixel.avd/userdata.img", 3_000_000);
+    let history = home.history();
+    for mode in [ScanMode::Standard, ScanMode::Deep, ScanMode::Dev] {
+        let outcome = run_scan(&home, &history, mode, &[]);
+        assert!(outcome
+            .items
+            .iter()
+            .all(|item| !matches!(item.kind, Kind::Catalog(id) if id.starts_with("android"))));
+    }
 }

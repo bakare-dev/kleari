@@ -57,13 +57,15 @@ pub fn stop() {
 }
 
 /// `stop`, then waits up to `limit` for the lock's thread to let the keyboard go and turn the
-/// system shortcuts back on: at quit, before the process ends under it.
-pub fn stop_and_wait(limit: Duration) {
+/// system shortcuts back on: at quit, before the process ends under it. `false` if it hadn't
+/// finished by then.
+pub fn stop_and_wait(limit: Duration) -> bool {
     stop();
     let started = std::time::Instant::now();
     while RUNNING.load(Ordering::Relaxed) != 0 && started.elapsed() < limit {
         std::thread::sleep(Duration::from_millis(10));
     }
+    RUNNING.load(Ordering::Relaxed) == 0
 }
 
 /// Where the lock stands, for a page that opens while it runs.
@@ -95,6 +97,8 @@ pub enum Unlock {
     Click,
     Time,
     Stopped,
+    /// macOS switched the tap off and Kleari didn't switch it back on (`failopen`).
+    SwitchedOff,
 }
 
 /// What `LOCK_EVENT` carries.
@@ -175,7 +179,7 @@ mod macos {
     use std::sync::mpsc;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-    use objc2_core_foundation::{kCFRunLoopDefaultMode, CFMachPort, CFRetained, CFRunLoop};
+    use objc2_core_foundation::{kCFRunLoopDefaultMode, CFMachPort, CFRunLoop};
     use objc2_core_graphics::{
         CGEvent, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy,
         CGEventType,
@@ -185,7 +189,9 @@ mod macos {
     use super::{
         end, ends_at, LockEvent, LockStart, Unlock, CURRENT, ENDS_AT_MS, LOCK_EVENT, RUNNING,
     };
-    use crate::mouse::recorder;
+    use crate::mouse::failopen::{Decision, Disabled, Kind, Supervisor};
+    use crate::mouse::watchdog::Watchdog;
+    use crate::mouse::{recorder, tap};
 
     /// How often the lock's thread checks whether it should end.
     const CHECK_SECONDS: f64 = 0.1;
@@ -196,7 +202,8 @@ mod macos {
 
     struct Context {
         number: u64,
-        port: std::cell::RefCell<Option<CFRetained<CFMachPort>>>,
+        /// macOS switched the tap off; the lock's thread decides what follows.
+        disabled: Disabled,
         /// Set when a click ended the lock, so the thread reports why.
         clicked: std::cell::Cell<bool>,
     }
@@ -230,7 +237,7 @@ mod macos {
     fn lock(app: &AppHandle, number: u64, length: Duration, ready: &mpsc::Sender<LockStart>) {
         let context = Box::into_raw(Box::new(Context {
             number,
-            port: std::cell::RefCell::new(None),
+            disabled: Disabled::default(),
             clicked: std::cell::Cell::new(false),
         }));
         let mask = bit(CGEventType::KeyDown)
@@ -264,8 +271,6 @@ mod macos {
                 // SAFETY: a static macOS defines; read once here.
                 let mode = unsafe { kCFRunLoopDefaultMode };
                 run_loop.add_source(Some(&source), mode);
-                // SAFETY: the callback reads `port` only on this thread, inside the run loop.
-                unsafe { &*context }.port.replace(Some(port.clone()));
                 // `start` gave up waiting, or the lock was already ended: never take the
                 // keyboard or touch the system shortcuts.
                 if CURRENT.load(Ordering::Relaxed) == number {
@@ -285,6 +290,11 @@ mod macos {
                             );
                             let ends_at_ms = ends_at(now_ms(), length.as_secs());
                             ENDS_AT_MS.store(ends_at_ms, Ordering::Relaxed);
+                            let watchdog = Watchdog::start(
+                                "keyboard lock stopped responding; Kleari quit",
+                                run_loop.clone(),
+                            );
+                            let mut supervisor = Supervisor::default();
                             CGEvent::tap_enable(&port, true);
                             RUNNING.store(number, Ordering::Relaxed);
                             locked = true;
@@ -299,6 +309,23 @@ mod macos {
                                     break;
                                 }
                                 CFRunLoop::run_in_mode(mode, CHECK_SECONDS, false);
+                                watchdog.beat();
+                                // Switched back on only while allowed and rarely timing out
+                                // (`failopen`); otherwise the lock ends.
+                                // SAFETY: `context` lives until after this loop.
+                                if let Some(kind) = unsafe { &*context }.disabled.take() {
+                                    // The tap is off: no input is held while macOS is asked.
+                                    watchdog.pause();
+                                    if let Decision::TearDown(_) =
+                                        supervisor.decide(kind, Instant::now(), tap::allowed)
+                                    {
+                                        reason = Unlock::SwitchedOff;
+                                        let _ = end(number);
+                                        break;
+                                    }
+                                    watchdog.resume();
+                                    CGEvent::tap_enable(&port, true);
+                                }
                             }
                             CGEvent::tap_enable(&port, false);
                             // SAFETY: the tap is off; the callback ran only on this thread.
@@ -330,6 +357,7 @@ mod macos {
                     Unlock::Click => "keyboard unlocked: click",
                     Unlock::Time => "keyboard unlocked: time ran out",
                     Unlock::Stopped => "keyboard unlocked: stopped (quit or replaced)",
+                    Unlock::SwitchedOff => "keyboard unlocked: macOS turned the tap off",
                 },
             );
             let _ = app.emit(LOCK_EVENT, LockEvent::Unlocked { reason });
@@ -350,8 +378,16 @@ mod macos {
         let context = unsafe { &*user.cast::<Context>() };
         if kind == CGEventType::TapDisabledByTimeout || kind == CGEventType::TapDisabledByUserInput
         {
-            if let Some(port) = context.port.borrow().as_ref() {
-                CGEvent::tap_enable(port, true);
+            // Only noted: the lock's thread decides, outside the path of the input.
+            context
+                .disabled
+                .record(if kind == CGEventType::TapDisabledByTimeout {
+                    Kind::Timeout
+                } else {
+                    Kind::UserInput
+                });
+            if let Some(run_loop) = CFRunLoop::current() {
+                run_loop.stop();
             }
             return pass;
         }

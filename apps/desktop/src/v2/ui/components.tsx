@@ -376,6 +376,9 @@ export function Modal({ open, onClose, labelledBy, role = "dialog", variant = "c
     }
     if (open && !dialog.open) {
       dialog.showModal();
+      // showModal focuses the first control; a `data-autofocus` element takes it instead,
+      // so that Return doesn't press a button the user never chose.
+      dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     } else if (!open && dialog.open) {
       dialog.close();
     }

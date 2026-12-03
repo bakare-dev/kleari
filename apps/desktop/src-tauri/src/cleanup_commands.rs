@@ -7,6 +7,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::time::Instant;
 
 use serde::Serialize;
@@ -27,7 +28,8 @@ use crate::history::{unix_time_ms, History};
 use crate::persistence::{Event, EventKind};
 use crate::preferences;
 use crate::quarantine::{
-    self, DeleteProgress, DeleteSummary, QuarantineList, QuarantineState, RestoreResult,
+    self, DeleteProgress, DeleteSummary, OperationGuard, QuarantineList, QuarantineState,
+    RestoreResult,
 };
 use crate::storage::analysis::AnalysisState;
 use crate::storage::{self, picker, temp_dir};
@@ -277,8 +279,29 @@ fn items(count: usize) -> String {
     }
 }
 
+/// What a Cleanup scan, yours or a scheduled one, holds while it runs: the quarantine guard,
+/// so no move, restore or delete overlaps the read or the review it replaces, and the scan
+/// lock. Taken in that order; drop the guard and call `CleanupState::end_scan` when done.
+pub fn claim_scan<'a>(
+    operations: &'a QuarantineState,
+    cleanup: &CleanupState,
+) -> Result<(OperationGuard<'a>, Arc<AtomicBool>), CommandErrorCode> {
+    let operation = operations.begin().map_err(|_| {
+        // A running scan holds the guard too: say it is a scan.
+        if cleanup.is_scanning() {
+            CommandErrorCode::CleanupScanInProgress
+        } else {
+            CommandErrorCode::OperationInProgress
+        }
+    })?;
+    let cancel = cleanup
+        .begin_scan()
+        .map_err(|_| CommandErrorCode::CleanupScanInProgress)?;
+    Ok((operation, cancel))
+}
+
 /// Runs a read-only Cleanup scan; its findings replace the last scan's in the review. The
-/// caller holds the scan lock (`CleanupState::begin_scan`, which gives `cancel`) and ends it.
+/// caller holds what `claim_scan` gives, and ends the scan.
 pub fn run_scan(
     app: &AppHandle,
     mode: ScanMode,
@@ -329,7 +352,9 @@ pub fn run_scan(
         keep: &keep,
         excluded: &excluded,
     };
-    let outcome = scan::run(mode, &ctx, on_progress);
+    let mut outcome = scan::run(mode, &ctx, on_progress);
+    // Each folder counted once, in the history entry and notification as in the review.
+    outcome.items = crate::cleanup::without_nested_items(std::mem::take(&mut outcome.items));
     let mut event = Event::new(
         EventKind::Scan,
         unix_time_ms(),
@@ -395,13 +420,12 @@ pub async fn start_cleanup_scan(
     if !options.valid() {
         return Err(CommandErrorCode::InvalidRequest.into());
     }
-    let state = app.state::<CleanupState>();
-    let cancel = state
-        .begin_scan()
-        .map_err(|_| CommandError::from(CommandErrorCode::CleanupScanInProgress))?;
     let worker = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        run_scan(
+        let operations = worker.state::<QuarantineState>();
+        let cleanup = worker.state::<CleanupState>();
+        let (_operation, cancel) = claim_scan(&operations, &cleanup)?;
+        let result = run_scan(
             &worker,
             mode,
             options,
@@ -411,11 +435,16 @@ pub async fn start_cleanup_scan(
                 // A closed channel means the window went away; the scan still completes.
                 let _ = on_progress.send(progress);
             },
-        )
+        );
+        cleanup.end_scan();
+        result
     })
     .await;
-    state.end_scan();
-    result.map_err(|_| CommandError::from(CommandErrorCode::CleanupScanFailed))?
+    result.map_err(|_| {
+        // Only the scan itself can panic, after the claim; the guard was dropped unwinding.
+        app.state::<CleanupState>().end_scan();
+        CommandError::from(CommandErrorCode::CleanupScanFailed)
+    })?
 }
 
 #[tauri::command]
@@ -472,7 +501,8 @@ pub async fn prepare_developer_items_removal(
             now_ms: unix_time_ms(),
             excluded: &excluded,
         };
-        prepare_removal(&app, intake.developer_items(items))
+        let app_folders = crate::apps::app_folders(Some(&home));
+        prepare_removal(&app, intake.developer_items(items, &app_folders))
     })
     .await
     .map_err(blocking_failed)?
@@ -581,7 +611,9 @@ fn with_checks<T>(
     let keep = |item: &crate::cleanup::Candidate| {
         crate::cleanup::kept_by_preferences(item, &preferences, &excluded, now_ms)
     };
+    let app_folders = crate::apps::app_folders(Some(&home));
     let checks = Checks {
+        app_folders: &app_folders,
         home: &home,
         temp: temp.as_deref(),
         running: &running,
@@ -591,6 +623,7 @@ fn with_checks<T>(
         cancel: &cancel,
         keep: &keep,
         excluded: &excluded,
+        reread_open: &|| open_paths::read().ok(),
     };
     Ok(run(&checks, &history, &cleanup))
 }

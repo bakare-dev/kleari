@@ -13,6 +13,7 @@ use sysinfo::{
 };
 
 use super::battery::read_battery;
+use super::fresh::Fresh;
 use super::{
     map_battery, sysctl, BatteryReading, CpuReading, MemoryReading, Reading, UnavailableReason,
 };
@@ -73,6 +74,102 @@ pub struct NetworkRates {
     pub received_bytes_per_second: f64,
     pub transmitted_bytes_per_second: f64,
     pub window_ms: u64,
+    pub state: NetworkState,
+    /// The BSD name (such as `en0`) of the interface carrying the most traffic or, when idle,
+    /// the first one that is up; `None` when there is none. Not a claim about Wi-Fi or Ethernet.
+    pub interface: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NetworkState {
+    Connected,
+    Offline,
+}
+
+/// What the interface list says about one interface at one instant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InterfaceStatus {
+    pub name: String,
+    /// Up and running, with an address.
+    pub online: bool,
+    /// Bytes moved since the last sample, both directions.
+    pub recent_bytes: u64,
+}
+
+/// Whether the Mac is connected and through which interface: the online physical interface
+/// with the most recent traffic, else the first online one (list order). Loopback and tunnels
+/// don't count, nor do macOS's peer-to-peer links (AirDrop, Low Latency WLAN) that are up
+/// whether or not there is a network.
+pub fn network_summary(interfaces: &[InterfaceStatus]) -> (NetworkState, Option<String>) {
+    let mut candidates = interfaces.iter().filter(|interface| {
+        interface.online
+            && counts_toward_network(&interface.name)
+            && !["awdl", "llw", "anpi", "ap"]
+                .iter()
+                .any(|prefix| interface.name.starts_with(prefix))
+    });
+    let first = candidates.next();
+    let busiest = candidates.fold(first, |best, next| match best {
+        Some(best) if best.recent_bytes >= next.recent_bytes => Some(best),
+        _ => Some(next),
+    });
+    match busiest {
+        Some(interface) => (NetworkState::Connected, Some(interface.name.clone())),
+        None => (NetworkState::Offline, None),
+    }
+}
+
+/// Names of the interfaces that are up and running with an IPv4 or a non-link-local IPv6
+/// address, from `getifaddrs`. `None` if the list can't be read.
+#[cfg(unix)]
+fn online_interface_names() -> Option<std::collections::HashSet<String>> {
+    use std::ffi::CStr;
+
+    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: `list` is a valid out-pointer; on success the list is freed below.
+    if unsafe { libc::getifaddrs(&mut list) } != 0 {
+        return None;
+    }
+    let mut names = std::collections::HashSet::new();
+    let mut entry = list;
+    while !entry.is_null() {
+        // SAFETY: `entry` is a node of the list `getifaddrs` returned, valid until freed.
+        let current = unsafe { &*entry };
+        let flags = current.ifa_flags;
+        let wanted = (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_uint;
+        if flags & wanted == wanted && !current.ifa_addr.is_null() {
+            // SAFETY: `ifa_addr` is non-null and points at a sockaddr of at least its family.
+            let family = i32::from(unsafe { (*current.ifa_addr).sa_family });
+            let routable = if family == libc::AF_INET {
+                true
+            } else if family == libc::AF_INET6 {
+                // SAFETY: an AF_INET6 address is a `sockaddr_in6`.
+                let octets = unsafe {
+                    (*current.ifa_addr.cast::<libc::sockaddr_in6>())
+                        .sin6_addr
+                        .s6_addr
+                };
+                !(octets[0] == 0xfe && octets[1] & 0xc0 == 0x80)
+            } else {
+                false
+            };
+            if routable {
+                // SAFETY: `ifa_name` is a NUL-terminated string owned by the list.
+                let name = unsafe { CStr::from_ptr(current.ifa_name) };
+                names.insert(name.to_string_lossy().into_owned());
+            }
+        }
+        entry = current.ifa_next;
+    }
+    // SAFETY: `list` came from a successful `getifaddrs` and is freed once.
+    unsafe { libc::freeifaddrs(list) };
+    Some(names)
+}
+
+#[cfg(not(unix))]
+fn online_interface_names() -> Option<std::collections::HashSet<String>> {
+    None
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -144,7 +241,11 @@ pub struct ActivitySampler {
     last_cpu_refresh: Instant,
     network: Option<Snapshot>,
     disk: Option<Snapshot>,
+    fresh: Fresh<SystemActivity>,
 }
+
+/// Windows asking within this long of each other share one sample.
+const FRESH_FOR: Duration = Duration::from_millis(900);
 
 const NOT_REPORTED: UnavailableReason = UnavailableReason::NotReported;
 
@@ -164,7 +265,19 @@ impl ActivitySampler {
             last_cpu_refresh: Instant::now(),
             network: None,
             disk: None,
+            fresh: Fresh::new(FRESH_FOR),
         }
+    }
+
+    /// The last sample if it is under 900 ms old, otherwise a new one.
+    pub fn sample_fresh(&mut self) -> SystemActivity {
+        let now = Instant::now();
+        if let Some(activity) = self.fresh.current(now) {
+            return activity;
+        }
+        let activity = self.sample();
+        self.fresh.store(now, activity.clone());
+        activity
     }
 
     pub fn sample(&mut self) -> SystemActivity {
@@ -291,6 +404,21 @@ impl ActivitySampler {
                     second: sum.second.saturating_add(data.total_transmitted()),
                 },
             );
+        let online = online_interface_names();
+        let mut statuses: Vec<InterfaceStatus> = networks
+            .iter()
+            .map(|(name, data)| {
+                let name = name.to_string_lossy().into_owned();
+                InterfaceStatus {
+                    online: online.as_ref().is_some_and(|names| names.contains(&name)),
+                    name,
+                    recent_bytes: data.received().saturating_add(data.transmitted()),
+                }
+            })
+            .collect();
+        // sysinfo lists interfaces in no fixed order; name order keeps an idle pick steady.
+        statuses.sort_by(|a, b| a.name.cmp(&b.name));
+        let (state, interface) = network_summary(&statuses);
         let now = Instant::now();
         let previous = self.network.replace(Snapshot { at: now, counters });
         match previous.and_then(|previous| window_and_rates(&previous, now, counters)) {
@@ -299,6 +427,8 @@ impl ActivitySampler {
                     received_bytes_per_second: received,
                     transmitted_bytes_per_second: transmitted,
                     window_ms,
+                    state,
+                    interface,
                 },
             },
             None => Reading::Unavailable {
@@ -429,6 +559,80 @@ fn read_thermal_state() -> Reading<ThermalState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn link(name: &str, online: bool, recent_bytes: u64) -> InterfaceStatus {
+        InterfaceStatus {
+            name: name.to_owned(),
+            online,
+            recent_bytes,
+        }
+    }
+
+    #[test]
+    fn network_summary_picks_the_first_online_interface_when_idle() {
+        let list = [
+            link("lo0", true, 0),
+            link("en0", true, 0),
+            link("en1", true, 0),
+        ];
+        assert_eq!(
+            network_summary(&list),
+            (NetworkState::Connected, Some("en0".to_owned()))
+        );
+    }
+
+    #[test]
+    fn network_summary_picks_the_busiest_interface() {
+        let list = [
+            link("en0", true, 10),
+            link("en1", true, 5000),
+            link("en2", true, 20),
+        ];
+        assert_eq!(
+            network_summary(&list),
+            (NetworkState::Connected, Some("en1".to_owned()))
+        );
+        // An interface that is down never wins, however busy its counters were.
+        let down = [link("en0", true, 1), link("en1", false, 9000)];
+        assert_eq!(network_summary(&down).1, Some("en0".to_owned()));
+    }
+
+    #[test]
+    fn network_summary_skips_loopback_tunnels_and_peer_to_peer_links() {
+        let list = [
+            link("lo0", true, 9000),
+            link("utun3", true, 9000),
+            link("awdl0", true, 9000),
+            link("llw0", true, 9000),
+            link("en0", true, 1),
+        ];
+        assert_eq!(network_summary(&list).1, Some("en0".to_owned()));
+    }
+
+    #[test]
+    fn network_summary_is_offline_without_a_usable_interface() {
+        assert_eq!(network_summary(&[]), (NetworkState::Offline, None));
+        let list = [
+            link("lo0", true, 0),
+            link("utun0", true, 0),
+            link("en0", false, 0),
+        ];
+        assert_eq!(network_summary(&list), (NetworkState::Offline, None));
+    }
+
+    #[test]
+    fn network_rates_serialize_state_and_interface() {
+        let json = serde_json::to_value(NetworkRates {
+            received_bytes_per_second: 1.0,
+            transmitted_bytes_per_second: 2.0,
+            window_ms: 1000,
+            state: NetworkState::Offline,
+            interface: None,
+        })
+        .expect("json");
+        assert_eq!(json["state"], "offline");
+        assert!(json["interface"].is_null());
+    }
 
     #[test]
     fn dashboard_and_app_nap_windows_still_read_as_now() {

@@ -1,6 +1,8 @@
+<p align="center"><img src="apps/desktop/src-tauri/icons/icon.png" alt="Kleari" width="128"></p>
+
 # Kleari
 
-**Keep your Mac clean and fast, on your Mac only.** Kleari finds space you can reclaim, moves
+**Your Mac. Understood. Optimised.** Kleari finds space you can reclaim, moves
 it to a quarantine you can undo, shows what your Mac is doing, tidies developer caches and
 makes a mouse work your way.
 
@@ -10,6 +12,23 @@ is used only for checking and downloading updates.
 > **Installing Kleari?** Read [Read me before you install](docs/install.md#read-me-before-you-install)
 > first. macOS warns you the first time you open it; the guide shows how to allow it (choose
 > **Done**, never **Move to Trash**, then **Open Anyway** in System Settings).
+
+## What it looks like
+
+<p align="center"><img src="docs/screenshots/dashboard.jpg" alt="Dashboard: storage, memory, CPU and battery, what needs attention and quick actions" width="800"></p>
+
+<p align="center"><img src="docs/screenshots/cleanup.jpg" alt="Cleanup results: each finding with its size, risk and whether it can move" width="800"></p>
+
+**In the menu bar:**
+
+<p align="center">
+  <img src="docs/screenshots/menubar-overview.jpg" alt="Menu bar, Overview: storage, memory, CPU, battery and network" width="260">
+  <img src="docs/screenshots/menubar-activity.jpg" alt="Menu bar, Activity: what uses the most CPU, and insights" width="260">
+  <img src="docs/screenshots/menubar-actions.jpg" alt="Menu bar, Actions: quick scan, large files, recovery and keyboard lock" width="260">
+</p>
+
+[More screenshots](docs/screenshots.md). They show Kleari's own interface filled with made-up
+sample data, rendered in a browser, so window frames and glass effects differ on a Mac.
 
 ## What it does
 
@@ -44,6 +63,10 @@ never need to turn off Gatekeeper or run Terminal commands.
 Get the latest DMG from [Releases](https://github.com/bakare-dev/kleari/releases). Stable
 releases are marked **Latest**; betas are pre-releases. Kleari updates itself from there, and
 Settings › About › **Beta updates** chooses whether you also get betas.
+
+**Uninstalling on 1.0.0:** quit Kleari from the menu bar or turn the Mouse settings off
+first, then uninstall; a bug in 1.0.0 can freeze input otherwise. Details in the
+[install guide](docs/install.md#uninstalling-on-100).
 
 ## Privacy and security
 

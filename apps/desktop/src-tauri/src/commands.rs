@@ -115,7 +115,7 @@ pub async fn get_system_metrics(
     let mut sampler = sampler.lock().map_err(|_| CommandError {
         code: CommandErrorCode::MetricsUnavailable,
     })?;
-    Ok(system_monitor::to_metrics(&sampler.sample()))
+    Ok(sampler.metrics_fresh())
 }
 
 /// Returns live readings for the System page's charts: CPU, memory, swap, memory pressure,
@@ -128,7 +128,7 @@ pub async fn get_system_activity(
     let mut sampler = sampler.lock().map_err(|_| CommandError {
         code: CommandErrorCode::MetricsUnavailable,
     })?;
-    Ok(sampler.sample())
+    Ok(sampler.sample_fresh())
 }
 
 /// Returns hardware and OS details (chip, cores, model, macOS, display, volume, battery

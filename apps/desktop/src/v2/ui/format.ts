@@ -17,9 +17,9 @@ export function formatGb(gb: number): string {
   return gb > 0 ? "< 1 KB" : "0 KB";
 }
 
-/** "1 item" / "3 items". */
+/** "1 item" / "3 items" / "184,220 items". */
 export function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`;
+  return `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
 }
 
 export function sum<T>(items: readonly T[], value: (item: T) => number): number {

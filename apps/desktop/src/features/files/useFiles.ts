@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FilesOptions, FilesScan, Tool } from "../../contracts/files";
-import { cancelFilesScan, openFoundFolder, prepareFilesRemoval, startFilesScan } from "../../lib/filesIpc";
+import { cancelFilesScan, openFoundFolder, prepareFilesRemoval, revealFilesItem, startFilesScan } from "../../lib/filesIpc";
 import type { CleanupPreview } from "../../contracts/cleanup";
 import { StorageError, type StorageErrorKind } from "../../lib/storageIpc";
 import { storageErrorText } from "../storage/format";
@@ -10,9 +10,10 @@ export interface FilesLoaders {
   cancel: () => Promise<void>;
   prepare: (ids: readonly string[]) => Promise<CleanupPreview>;
   openFolder: (id: string) => Promise<string | null>;
+  reveal: (id: string) => Promise<void>;
 }
 
-const defaultLoaders: FilesLoaders = { start: startFilesScan, cancel: cancelFilesScan, prepare: prepareFilesRemoval, openFolder: openFoundFolder };
+const defaultLoaders: FilesLoaders = { start: startFilesScan, cancel: cancelFilesScan, prepare: prepareFilesRemoval, openFolder: openFoundFolder, reveal: revealFilesItem };
 
 function errorText(error: unknown): string {
   const kind: StorageErrorKind = error instanceof StorageError ? error.kind : "unknown";
@@ -104,7 +105,10 @@ export function useFiles(onReviewChanged: () => void, loaders: FilesLoaders = de
   /** A found folder's ID in the Browse view (`null`: search again). */
   const openFolder = useCallback((id: string) => loaders.openFolder(id), [loaders]);
 
-  return { state, run, rerun, cancel, prepare, openFolder };
+  /** Shows a found item in Finder; rejects when it moved. */
+  const reveal = useCallback((id: string) => loaders.reveal(id), [loaders]);
+
+  return { state, run, rerun, cancel, prepare, openFolder, reveal };
 }
 
 export type Files = ReturnType<typeof useFiles>;

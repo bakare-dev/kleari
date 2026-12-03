@@ -15,7 +15,7 @@ use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use objc2_core_foundation::{kCFRunLoopDefaultMode, CFMachPort, CFRetained, CFRunLoop, CGPoint};
 use objc2_core_graphics::{
@@ -25,6 +25,8 @@ use objc2_core_graphics::{
 
 use super::config::{Clicks, Modifiers, MouseSettings, LEFT, RIGHT};
 use super::engine::{glide_step, Effect, Engine, Input, Keys, Output};
+use super::failopen::{Decision, Disabled, GiveUp, Kind, Supervisor};
+use super::watchdog::Watchdog;
 
 /// Marks events Kleari posts ("MPMS"), in the field macOS keeps for the poster's own use.
 const OURS: i64 = 0x4D50_4D53;
@@ -92,6 +94,9 @@ struct Context {
     wanted: Arc<AtomicBool>,
     port: RefCell<Option<CFRetained<CFMachPort>>>,
     glide: Sender<(f64, f64)>,
+    /// Set by the callback when macOS switches the tap off; read by the tap's thread, which
+    /// decides what happens next (`failopen`).
+    disabled: Disabled,
 }
 
 impl Context {
@@ -125,7 +130,7 @@ pub fn start(
     settings: Arc<RwLock<MouseSettings>>,
     engine: Arc<Mutex<Engine>>,
     clicks: Clicks,
-    revoked: impl Fn() -> bool + Send + 'static,
+    report: impl Fn(GiveUp) -> bool + Send + Sync + 'static,
 ) -> Handle {
     let wanted = Arc::new(AtomicBool::new(true));
     let alive = Arc::new(AtomicBool::new(false));
@@ -142,7 +147,7 @@ pub fn start(
                 Arc::clone(&thread_wanted),
                 &thread_alive,
                 &ready,
-                revoked,
+                report,
             );
             thread_alive.store(false, Ordering::Relaxed);
             // Dropping it tells `stop` the thread has finished.
@@ -173,11 +178,11 @@ fn run(
     wanted: Arc<AtomicBool>,
     alive: &AtomicBool,
     ready: &Sender<()>,
-    revoked: impl Fn() -> bool + Send + 'static,
+    report: impl Fn(GiveUp) -> bool + Send + Sync + 'static,
 ) {
-    // Whether the current withdrawal of Accessibility has been reported (`revoked` returned
-    // true); until then it is reported again at each wake. Cleared once access is back.
-    let mut reported = false;
+    let report = Arc::new(report);
+    let finished = Arc::new(AtomicBool::new(false));
+    let mut supervisor = Supervisor::default();
     let (glide, glides) = mpsc::channel();
     let glider = std::thread::Builder::new()
         .name("kleari-glide".to_owned())
@@ -188,6 +193,7 @@ fn run(
         wanted: Arc::clone(&wanted),
         port: RefCell::new(None),
         glide,
+        disabled: Disabled::default(),
     }));
     let mut mask = bit(CGEventType::ScrollWheel)
         | bit(CGEventType::OtherMouseDown)
@@ -226,6 +232,10 @@ fn run(
             run_loop.add_source(Some(&source), mode);
             // SAFETY: the callback reads `port` only on this thread, inside the run loop below.
             unsafe { &*context }.port.replace(Some(port.clone()));
+            let watchdog = Watchdog::start(
+                "mouse tap stopped responding; Kleari quit",
+                run_loop.clone(),
+            );
             CGEvent::tap_enable(&port, true);
             alive.store(true, Ordering::Relaxed);
             crate::log::note_number(
@@ -233,19 +243,76 @@ fn run(
                 "event tap started; clicks seen (0 none, 1 left, 2 right, 3 both)",
                 i64::from(clicks.left) + 2 * i64::from(clicks.right),
             );
+            // Accessibility withdrawn in System Settings: asked on its own thread, because the
+            // check is a round trip to macOS and this thread must stay free to serve events. The
+            // report makes the settings take effect again (draining and stopping this tap); it
+            // is repeated at each check until it gets through, and again after a later
+            // withdrawal.
+            let (watch_wanted, watch_done, watch_report) = (
+                Arc::clone(&wanted),
+                Arc::clone(&finished),
+                Arc::clone(&report),
+            );
+            let _ = std::thread::Builder::new()
+                .name("kleari-mouse-access".to_owned())
+                .spawn(move || {
+                    let mut reported = false;
+                    while watch_wanted.load(Ordering::Relaxed)
+                        && !watch_done.load(Ordering::Relaxed)
+                    {
+                        std::thread::sleep(Duration::from_secs_f64(CHECK_SECONDS));
+                        if allowed() {
+                            reported = false;
+                        } else if !reported {
+                            crate::log::note("mouse", "Accessibility withdrawn while the tap ran");
+                            reported = watch_report(GiveUp::AccessibilityLost);
+                        }
+                    }
+                });
             // `start` may have stopped waiting; then there is no one to tell.
             let _ = ready.send(());
             while wanted.load(Ordering::Relaxed) {
                 CFRunLoop::run_in_mode(mode, CHECK_SECONDS, false);
-                // Accessibility withdrawn in System Settings: say so, so the settings are put in
-                // effect again (draining and stopping this tap); again at each wake until the
-                // report gets through. Allowed again (and this tap kept), a later withdrawal is
-                // reported afresh.
-                if allowed() {
-                    reported = false;
-                } else if !reported {
-                    crate::log::note("mouse", "Accessibility withdrawn while the tap ran");
-                    reported = revoked();
+                watchdog.beat();
+                // macOS switched the tap off (the callback only noted it): while it is off every
+                // event passes untouched. Switched back on only if Accessibility is still
+                // allowed and it hasn't timed out repeatedly; otherwise it is torn down and
+                // stays off, and the settings are put in effect again so the page says so.
+                // SAFETY: `context` lives until after this loop.
+                if let Some(kind) = unsafe { &*context }.disabled.take() {
+                    // The tap is off: no input is held while macOS is asked.
+                    watchdog.pause();
+                    match supervisor.decide(kind, Instant::now(), allowed) {
+                        Decision::Rearm => {
+                            // Logged first: once armed, this thread serves events again.
+                            crate::log::note(
+                                "mouse",
+                                "macOS turned the slow event tap off; turned back on",
+                            );
+                            watchdog.resume();
+                            CGEvent::tap_enable(&port, true);
+                        }
+                        Decision::TearDown(reason) => {
+                            wanted.store(false, Ordering::Relaxed);
+                            crate::log::note(
+                                "mouse",
+                                match reason {
+                                    GiveUp::AccessibilityLost => {
+                                        "event tap timed out and Accessibility is gone; torn down"
+                                    }
+                                    GiveUp::TooManyTimeouts => {
+                                        "event tap timed out repeatedly; torn down and left off"
+                                    }
+                                    GiveUp::SwitchedOffByMacOs => {
+                                        "macOS switched the event tap off; torn down and left off"
+                                    }
+                                },
+                            );
+                            // Best effort: `stop` still ends the thread if no one hears.
+                            let _ = report(reason);
+                            break;
+                        }
+                    }
                 }
             }
             CGEvent::tap_enable(&port, false);
@@ -255,6 +322,7 @@ fn run(
     } else {
         crate::log::note("mouse", "macOS refused the event tap");
     }
+    finished.store(true, Ordering::Relaxed);
     // Refused or stopped: `start` stops waiting at once.
     let _ = ready.send(());
     // SAFETY: the tap is invalidated (or was never made), so the callback can't run again;
@@ -278,15 +346,24 @@ unsafe extern "C-unwind" fn callback(
     }
     // SAFETY: `user` is the `Context` `run` made, alive while the tap is.
     let context = unsafe { &*user.cast::<Context>() };
-    if kind == CGEventType::TapDisabledByTimeout {
-        // macOS turns a slow tap off; it is turned straight back on.
-        if let Some(port) = context.port.borrow().as_ref() {
-            CGEvent::tap_enable(port, true);
+    if matches!(
+        kind,
+        CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput
+    ) {
+        // Only an atomic store and a wake-up of the tap's thread: no logging, no permission
+        // check, no re-enable here (each is a round trip to macOS, and this callback is what
+        // macOS just found too slow). The tap is off now, so events pass untouched until the
+        // thread decides (`failopen`).
+        context
+            .disabled
+            .record(if kind == CGEventType::TapDisabledByTimeout {
+                Kind::Timeout
+            } else {
+                Kind::UserInput
+            });
+        if let Some(run_loop) = CFRunLoop::current() {
+            run_loop.stop();
         }
-        crate::log::note(
-            "mouse",
-            "macOS turned the slow event tap off; turned back on",
-        );
         return pass;
     }
     // SAFETY: macOS passes a valid event for the duration of the call.

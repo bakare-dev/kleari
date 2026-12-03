@@ -94,6 +94,26 @@ pub const CACHES: &[Cache] = &[
         version: None,
     },
     Cache {
+        id: "poetry",
+        paths: &["~/Library/Caches/pypoetry"],
+        version: None,
+    },
+    Cache {
+        id: "cargoGit",
+        paths: &["~/.cargo/git"],
+        version: None,
+    },
+    Cache {
+        id: "androidAvd",
+        paths: &["~/.android/avd"],
+        version: None,
+    },
+    Cache {
+        id: "androidSdk",
+        paths: &["~/Library/Android/sdk"],
+        version: None,
+    },
+    Cache {
         id: "cocoapods",
         paths: &["~/Library/Caches/CocoaPods"],
         version: None,

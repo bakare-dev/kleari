@@ -2,7 +2,7 @@
 // popover. Pure: no state, no IPC.
 
 import type { Issue, IssueKind } from "../../contracts/issues";
-import type { MenuBarDestination } from "../../lib/menubarIpc";
+import type { MenuBarPage } from "../../lib/menubarIpc";
 import type { Tone } from "../../v2/ui/components";
 import { formatGb, plural } from "../../v2/ui/format";
 import type { IconName } from "../../v2/ui/icons";
@@ -10,7 +10,7 @@ import type { IconName } from "../../v2/ui/icons";
 export interface IssueLook {
   icon: IconName;
   tone: Tone;
-  route: MenuBarDestination;
+  route: MenuBarPage;
   action: string;
 }
 

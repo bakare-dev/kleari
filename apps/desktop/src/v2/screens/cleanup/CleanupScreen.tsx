@@ -2,8 +2,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Glyph, StatusMark, type IconName } from "../../ui/icons";
 import { Button, Dot, IconTile, LinkButton, Modal, PageHeader, Pill, ScrollBody, Spinner, Toast, radioGroupKeyDown, useToast, type Tone } from "../../ui/components";
 import { formatGb, plural } from "../../ui/format";
+import { scanChangeText, type ScanChange } from "../../../features/cleanup/scanChange";
+import { fetchScanChange } from "../../../lib/scanChangeIpc";
 import { headingIdFor, hrefFor, navigate } from "../../shell/routes";
 import { CleanupSteps } from "./CleanupSteps";
+import { isQuickScanHash, shouldStartQuickScan } from "./quickScan";
 import {
   type CleanupScanState,
   type FolderAccess,
@@ -181,7 +184,7 @@ function RunButton({ mode, modeId, options, setOptions, onStart, onAddFolder, di
   return (
     <div className={`clean-split tone-${mode.tone}`} ref={root}>
       <div className="clean-split-buttons">
-        <button type="button" className="clean-split-main" disabled={disabled} onClick={onStart}>Start {mode.name}</button>
+        <button type="button" className="clean-split-main" disabled={disabled} onClick={onStart}>Run Smart Scan</button>
         <button
           type="button"
           className="clean-split-more"
@@ -313,11 +316,62 @@ function foundText(found: StepFound | undefined): string {
   return found ? `${plural(found.items, "item")} · ${formatGb(found.bytes / 1e9)}` : "";
 }
 
+/** How this scan compares with the previous one of its kind; read again whenever a scan ends, no timers. */
+function useScanChange(phase: CleanupScanState["phase"]): ScanChange | null {
+  const [change, setChange] = useState<ScanChange | null>(null);
+  useEffect(() => {
+    if (phase !== "idle" && phase !== "done") {
+      return;
+    }
+    let live = true;
+    fetchScanChange().then(
+      (next) => {
+        if (live) {
+          setChange(next);
+        }
+      },
+      () => {
+        // Deliberate: the comparison is a nicety; without it the page just shows no line.
+        if (live) {
+          setChange(null);
+        }
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [phase]);
+  return change;
+}
+
 export function CleanupScreen(props: CleanupScreenProps) {
   const { modes, folders, lastScan, scan, notices, options } = props;
   const [selectedMode, setSelectedMode] = useState<ScanMode>(props.preset?.mode ?? scan.mode);
   const [grant, setGrant] = useState<{ folder: ScopeFolder; step: GrantStep } | null>(null);
   const toast = useToast();
+  const scanChange = useScanChange(scan.phase);
+  const changeText = scanChange === null ? null : scanChangeText(scanChange, Date.now());
+
+  // `#cleanup/quick` (the menu bar's Quick Scan) starts one Standard scan, then the hash becomes
+  // `#cleanup` so a reload or Back never starts another. The latest props are read when it fires.
+  const latest = useRef(props);
+  latest.current = props;
+  useEffect(() => {
+    const quickScan = () => {
+      const current = latest.current;
+      const hash = window.location.hash;
+      if (!isQuickScanHash(hash)) {
+        return;
+      }
+      window.history.replaceState(null, "", hrefFor("cleanup"));
+      if (shouldStartQuickScan(hash, current.scan.phase)) {
+        current.onStart("standard", current.options);
+      }
+    };
+    quickScan();
+    window.addEventListener("hashchange", quickScan);
+    return () => window.removeEventListener("hashchange", quickScan);
+  }, []);
 
   // While a scan runs or its results are shown, the card describes that scan's mode.
   const modeId: ScanMode = scan.phase === "idle" ? selectedMode : scan.mode;
@@ -378,11 +432,11 @@ export function CleanupScreen(props: CleanupScreenProps) {
     <>
       <PageHeader
         above={<CleanupSteps current={0} />}
-        title="Cleanup"
+        title="Smart Scan"
         headingId={headingIdFor("cleanup")}
-        subtitle="Scans only read. Nothing moves until you approve a preview."
+        subtitle="Smart Scan reads only. Choose how deep to look; nothing moves until you approve a preview."
       />
-      <ScrollBody label="Cleanup" className="clean-body">
+      <ScrollBody label="Smart Scan" className="clean-body">
         {notices.error && (
           <div role="alert" className="v2-banner v2-banner-warn">
             <IconTile tone="orange" icon="warning" size={32} />
@@ -557,6 +611,13 @@ export function CleanupScreen(props: CleanupScreenProps) {
               </ul>
             )}
 
+            {(phase === "idle" || phase === "done") && changeText && (
+              <p className="clean-change">
+                <strong>{changeText.headline}</strong>
+                <span>{changeText.note}</span>
+              </p>
+            )}
+
             <div className="clean-run-foot">
               <span className="v2-card-note">
                 {phase === "idle" ? mode.foot : phase === "scanning" ? "Nothing will move without your approval" : "Results stay until you scan again"}
@@ -605,7 +666,7 @@ export function CleanupScreen(props: CleanupScreenProps) {
               {lastScan.categories.map((category) => (
                 <div key={category.name} className="clean-last-cat">
                   <span className="clean-last-name"><Dot tone={category.tone} />{category.name}</span>
-                  <span className="clean-last-size">{formatGb(category.gb)} <span>· {category.items} items</span></span>
+                  <span className="clean-last-size">{formatGb(category.gb)} <span>· {plural(category.items, "item")}</span></span>
                   <span className="clean-last-pills">
                     <Pill status={category.riskStatus}>{category.risk}</Pill>
                     <Pill status={category.eligibilityStatus}>{category.eligibility}</Pill>
