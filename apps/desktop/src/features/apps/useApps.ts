@@ -57,10 +57,15 @@ export function removeMessage(name: string, outcome: RemoveOutcome): { text: str
       return { ok: false, text: `${name} is part of macOS or isn’t in an Applications folder, so Kleari doesn’t remove it.` };
     case "changed":
       return { ok: false, text: `${name} changed since the scan. Scan again.` };
+    case "adminOwned":
+      return {
+        ok: false,
+        text: `${name} was installed by an administrator or the App Store, so Kleari can’t move it. Use the app’s own uninstaller if it has one, or drag it to the Trash in Finder and enter your password.`,
+      };
     case "failed":
       return {
         ok: false,
-        text: `macOS didn’t move ${name}. Allow Kleari in System Settings › Privacy & Security › App Management, or remove an app an administrator installed in Finder.`,
+        text: `macOS didn’t move ${name}. Allow Kleari in System Settings › Privacy & Security › App Management, then try again.`,
       };
   }
 }
