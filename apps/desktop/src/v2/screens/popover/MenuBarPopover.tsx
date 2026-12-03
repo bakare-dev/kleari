@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { Glyph, type IconName } from "../../ui/icons";
 import { Button, IconTile, type Tone } from "../../ui/components";
-import { NavigatorIcon, Wordmark } from "../../shell/brand";
+import { KMark, Wordmark } from "../../shell/brand";
 import { hrefFor } from "../../shell/routes";
 import type { MenuBarDestination } from "../../../lib/menubarIpc";
 import "./popover.css";
@@ -121,10 +121,10 @@ export function MenuBarPopover({ gauges, network, alerts, startup = null, summar
   return (
     <section ref={fit.panel} className="pop pop-window" aria-labelledby="pop-title">
       <div className="pop-head">
-        <NavigatorIcon size={34} />
+        <KMark size={32} />
         <span className="v2-row-text">
           <h2 id="pop-title"><Wordmark className="pop-wordmark" /></h2>
-          <span className="pop-offline"><span className="v2-online-dot" aria-hidden="true" />Your files never leave this Mac</span>
+          <span className="pop-offline" title="Everything stays on this Mac"><span className="v2-online-dot" aria-hidden="true" />Know what's happening on your Mac.</span>
         </span>
         <button type="button" className="pop-icon-btn" aria-label="Settings" onClick={() => onGo("settings")}><Glyph name="sliders" size={15} /></button>
       </div>

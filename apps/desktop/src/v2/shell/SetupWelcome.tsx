@@ -3,7 +3,7 @@ import type { Settings } from "../../features/settings/useSettings";
 import { openSystemSettings } from "../../lib/systemPageIpc";
 import { AccessSteps } from "../ui/AccessSteps";
 import { Button, IconTile, Modal, Pill, Switch } from "../ui/components";
-import { NavigatorIcon } from "./brand";
+import { KMark } from "./brand";
 import { DISCLAIMER_VERSION } from "../../features/legal/legal";
 
 /**
@@ -48,7 +48,7 @@ export function SetupWelcome({ settings }: { settings: Settings }) {
     <Modal open={open} onClose={finish} labelledBy="setup-title">
       <div className="v2-dialog-body setup-body">
         <div className="v2-dialog-head">
-          <NavigatorIcon size={48} />
+          <KMark size={44} />
           <div className="v2-row-text">
             <h2 id="setup-title" className="v2-dialog-title">Welcome to Kleari</h2>
             <span className="v2-card-note">Three things that make Kleari work best. Each is optional and can be changed later in Settings.</span>

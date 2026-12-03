@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="14 14 72 72">
-  <!-- The Navigator glyph as a menu-bar template image: black on transparent; macOS tints it.
-       The orbit is drawn heavier than in the app icon so it survives at menu-bar size. -->
-  <ellipse cx="50" cy="52" rx="34" ry="14" fill="none" stroke="#000" stroke-opacity="0.7" stroke-width="5" transform="rotate(-24 50 52)"/>
-  <path d="M30.6 46.2 L70.2 28.6 L52.6 68.2 L48.2 50.6 Z" fill="#000" stroke="#000" stroke-width="4" stroke-linejoin="round"/>
-  <circle cx="80.5" cy="38.5" r="5" fill="#000"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
+  <!-- Menu-bar template image: the Kleari K in black on transparent; macOS tints it for light
+       and dark menu bars. Rendered to tray.rgba (44x44, @2x) by generate.sh. -->
+  <g transform="translate(9.8 4) scale(0.0456)" fill="#000" fill-rule="evenodd">
+    <path d="M 89 638 L 239 789 L 345 789 L 142 586 Z"/><path d="M 485 244 L 184 544 L 428 789 L 534 789 L 288 543 L 288 541 L 535 294 Z"/><path d="M 396 147 L 0 542 L 53 595 L 448 200 Z"/><path d="M 135 134 L 133 136 L 134 328 L 209 253 L 208 207 Z"/><path d="M 1 0 L 0 462 L 75 387 L 75 74 Z"/>
+  </g>
 </svg>

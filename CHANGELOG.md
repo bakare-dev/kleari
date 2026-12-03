@@ -6,6 +6,10 @@ All notable user-facing changes to Kleari are documented here. This file follows
 
 ## [Unreleased]
 
+### Changed
+
+- **New look: the Kleari K.** A new app icon, a one-colour menu-bar icon that follows light and dark menu bars, and the K beside the Kleari name in the sidebar, setup and menu-bar popover. The tagline is now "Your Mac. Understood. Optimised."
+
 ### Fixed
 
 - **Uninstall:** Settings › Uninstall no longer leaves the keyboard and clicks frozen. It now

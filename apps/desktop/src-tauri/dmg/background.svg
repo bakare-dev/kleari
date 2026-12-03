@@ -8,8 +8,18 @@
       <stop offset="0" stop-color="#f7f9fc"/>
       <stop offset="1" stop-color="#eef2f8"/>
     </linearGradient>
+    <linearGradient id="kleariBlue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#59C7F0"/>
+      <stop offset="48%" stop-color="#3997EC"/>
+      <stop offset="100%" stop-color="#2360E4"/>
+    </linearGradient>
   </defs>
   <rect width="660" height="500" fill="url(#bg)"/>
+
+  <!-- The Kleari K (icons/kleari-k.svg), top left. -->
+  <g transform="translate(26 10) scale(0.0405)" fill="url(#kleariBlue)" fill-rule="evenodd">
+    <path d="M 89 638 L 239 789 L 345 789 L 142 586 Z"/><path d="M 485 244 L 184 544 L 428 789 L 534 789 L 288 543 L 288 541 L 535 294 Z"/><path d="M 396 147 L 0 542 L 53 595 L 448 200 Z"/><path d="M 135 134 L 133 136 L 134 328 L 209 253 L 208 207 Z"/><path d="M 1 0 L 0 462 L 75 387 L 75 74 Z"/>
+  </g>
 
   <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#1d2430">
     <text x="330" y="34" font-size="17" font-weight="700" text-anchor="middle">Drag Kleari onto Applications</text>

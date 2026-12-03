@@ -1,6 +1,8 @@
+<p align="center"><img src="apps/desktop/src-tauri/icons/icon.png" alt="Kleari" width="128"></p>
+
 # Kleari
 
-**Keep your Mac clean and fast, on your Mac only.** Kleari finds space you can reclaim, moves
+**Your Mac. Understood. Optimised.** Kleari finds space you can reclaim, moves
 it to a quarantine you can undo, shows what your Mac is doing, tidies developer caches and
 makes a mouse work your way.
 

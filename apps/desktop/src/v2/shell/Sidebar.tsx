@@ -1,5 +1,5 @@
 import { Glyph } from "../ui/icons";
-import { NavigatorIcon, Wordmark } from "./brand";
+import { KMark, Wordmark } from "./brand";
 import { hrefFor, mainNav, navigate, navRouteFor, settingsNav, type NavDestination, type V2Route } from "./routes";
 import { DISCLAIMER_SHORT } from "../../features/legal/legal";
 import type { ReactNode } from "react";
@@ -28,10 +28,10 @@ export function Sidebar({ route, destinations = mainNav, footer }: SidebarProps)
       {/* Space for the window controls; part of the window's drag area in the desktop app. */}
       <div className="v2-sidebar-controls" data-tauri-drag-region aria-hidden="true" />
       <div className="v2-brand">
-        <NavigatorIcon size={36} />
+        <KMark size={34} />
         <span className="v2-brand-text">
           <Wordmark />
-          <span className="v2-tagline">Scan · Explain · Approve</span>
+          <span className="v2-tagline">Your Mac. Understood. Optimised.</span>
         </span>
       </div>
       <div className="v2-nav">
