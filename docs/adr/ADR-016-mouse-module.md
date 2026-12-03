@@ -35,7 +35,10 @@
   - **Watchdog** (`mouse/watchdog.rs`), for all three taps: only while one is on, a thread
     wakes its run loop once a second; after five looks in a row without an answer, Kleari ends
     itself (`_exit`), so macOS removes its taps. Silence is counted in looks, not elapsed
-    time, so sleep isn't a stall. Cost: one wake a second while a tap is on, and anything
+    time, so sleep isn't a stall. It is paused while a switched-off tap is dealt with (no
+    input is held then). The log line gets half a second at most, so a stuck log can't delay
+    the exit. `_exit` runs no cleanup: system shortcuts turned off for the lock or a recording
+    come back at the next launch. Cost: one wake a second while a tap is on, and anything
     unsaved at that moment is lost. Tested with simulated stalls, not by blocking real input.
   - **Permission.** macOS allows an active tap only once the user turns Kleari on under
     Privacy & Security › Accessibility (`CGPreflightPostEventAccess`). The Mouse page explains

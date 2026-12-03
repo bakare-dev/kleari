@@ -49,7 +49,8 @@ All notable user-facing changes to Kleari are documented here. This file follows
 - **Keyboard lock and shortcut recording:** they no longer switch themselves straight back on
   when macOS turns them off; after repeated timeouts they end.
 - **Stuck input:** if the code holding your keyboard or mouse stops responding for about five
-  seconds, Kleari quits itself so macOS gets them back.
+  seconds, Kleari quits itself so macOS gets them back. System shortcuts turned off for the
+  keyboard lock or a recording come back when you next open Kleari.
 
 ## [1.0.0] - 2026-11-18
 

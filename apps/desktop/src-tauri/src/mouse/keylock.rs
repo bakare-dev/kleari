@@ -97,6 +97,8 @@ pub enum Unlock {
     Click,
     Time,
     Stopped,
+    /// macOS switched the tap off and Kleari didn't switch it back on (`failopen`).
+    SwitchedOff,
 }
 
 /// What `LOCK_EVENT` carries.
@@ -312,16 +314,16 @@ mod macos {
                                 // (`failopen`); otherwise the lock ends.
                                 // SAFETY: `context` lives until after this loop.
                                 if let Some(kind) = unsafe { &*context }.disabled.take() {
+                                    // The tap is off: no input is held while macOS is asked.
+                                    watchdog.pause();
                                     if let Decision::TearDown(_) =
                                         supervisor.decide(kind, Instant::now(), tap::allowed)
                                     {
-                                        crate::log::note(
-                                            "keylock",
-                                            "macOS turned the keyboard tap off; unlocking",
-                                        );
+                                        reason = Unlock::SwitchedOff;
                                         let _ = end(number);
                                         break;
                                     }
+                                    watchdog.resume();
                                     CGEvent::tap_enable(&port, true);
                                 }
                             }
@@ -355,6 +357,7 @@ mod macos {
                     Unlock::Click => "keyboard unlocked: click",
                     Unlock::Time => "keyboard unlocked: time ran out",
                     Unlock::Stopped => "keyboard unlocked: stopped (quit or replaced)",
+                    Unlock::SwitchedOff => "keyboard unlocked: macOS turned the tap off",
                 },
             );
             let _ = app.emit(LOCK_EVENT, LockEvent::Unlocked { reason });

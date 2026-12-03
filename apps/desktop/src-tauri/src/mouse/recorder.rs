@@ -147,6 +147,8 @@ pub enum Recorded {
     Unsupported,
     /// Recording ended without the page asking: Escape, or the time ran out.
     Ended,
+    /// macOS switched the tap off and Kleari didn't switch it back on (`failopen`).
+    SwitchedOff,
 }
 
 /// The shortcut a key press makes: the key's name from `KEYS`, or `Unsupported`.
@@ -540,6 +542,8 @@ mod macos {
                         // (`failopen`); otherwise the recording ends.
                         // SAFETY: `context` lives until after this loop.
                         if let Some(kind) = unsafe { &*context }.disabled.take() {
+                            // The tap is off: no input is held while macOS is asked.
+                            watchdog.pause();
                             if let Decision::TearDown(_) =
                                 supervisor.decide(kind, Instant::now(), tap::allowed)
                             {
@@ -547,6 +551,7 @@ mod macos {
                                 stop(number);
                                 break;
                             }
+                            watchdog.resume();
                             CGEvent::tap_enable(&port, true);
                         }
                     }
@@ -578,9 +583,14 @@ mod macos {
         let _ = RUNNING.compare_exchange(number, 0, Ordering::Relaxed, Ordering::Relaxed);
         // SAFETY: the tap is invalidated (or was never made), so the callback can't run again.
         drop(unsafe { Box::from_raw(context) });
-        if timed_out || switched_off {
+        let ended = if switched_off {
+            Some(Recorded::SwitchedOff)
+        } else {
+            timed_out.then_some(Recorded::Ended)
+        };
+        if let Some(ended) = ended {
             // A page that went away just misses it.
-            let _ = app.emit(RECORD_EVENT, Recorded::Ended);
+            let _ = app.emit(RECORD_EVENT, ended);
         }
     }
 
@@ -786,5 +796,7 @@ mod tests {
         assert_eq!(text, r#"{"kind":"ended"}"#);
         let unsupported = serde_json::to_string(&Recorded::Unsupported).unwrap_or_default();
         assert_eq!(unsupported, r#"{"kind":"unsupported"}"#);
+        let off = serde_json::to_string(&Recorded::SwitchedOff).unwrap_or_default();
+        assert_eq!(off, r#"{"kind":"switchedOff"}"#);
     }
 }

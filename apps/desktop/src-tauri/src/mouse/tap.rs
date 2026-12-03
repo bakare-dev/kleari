@@ -280,6 +280,8 @@ fn run(
                 // stays off, and the settings are put in effect again so the page says so.
                 // SAFETY: `context` lives until after this loop.
                 if let Some(kind) = unsafe { &*context }.disabled.take() {
+                    // The tap is off: no input is held while macOS is asked.
+                    watchdog.pause();
                     match supervisor.decide(kind, Instant::now(), allowed) {
                         Decision::Rearm => {
                             // Logged first: once armed, this thread serves events again.
@@ -287,6 +289,7 @@ fn run(
                                 "mouse",
                                 "macOS turned the slow event tap off; turned back on",
                             );
+                            watchdog.resume();
                             CGEvent::tap_enable(&port, true);
                         }
                         Decision::TearDown(reason) => {

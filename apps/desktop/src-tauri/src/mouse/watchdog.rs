@@ -10,9 +10,12 @@
 //! watchdog's own wake-ups, not in elapsed time, so sleep or a paused process doesn't look
 //! like a stall. At each look it also wakes the tap's run loop, so a healthy thread answers
 //! even when macOS has slowed a background app's timers.
+//!
+//! It is paused while a thread deals with its tap having been switched off: the tap holds no
+//! input then, and asking macOS about the permission can take a while.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
@@ -22,6 +25,21 @@ use objc2_core_foundation::{CFRetained, CFRunLoop};
 const TICK: Duration = Duration::from_secs(1);
 /// How many looks in a row without a beat mean the input code is stuck.
 const MISSED_TICKS: u32 = 5;
+/// How long the log line gets before the process ends without it.
+const LOG_WAIT: Duration = Duration::from_millis(500);
+
+/// Runs `write` on its own thread and waits no longer than `wait` for it: the log's lock or
+/// the disk may be what is stuck, and the exit must not wait on either.
+fn best_effort(wait: Duration, write: impl FnOnce() + Send + 'static) {
+    let (written, done) = mpsc::channel();
+    // If the thread can't start, the sender is dropped and the wait below ends at once.
+    let _ = std::thread::Builder::new().spawn(move || {
+        write();
+        let _ = written.send(());
+    });
+    // Written, given up on or never started: the caller goes on either way.
+    let _ = done.recv_timeout(wait);
+}
 
 /// Counts the looks in a row that saw no new beat.
 #[derive(Default)]
@@ -46,6 +64,7 @@ impl Stall {
 /// Watches one tap's thread until dropped.
 pub struct Watchdog {
     beats: Arc<AtomicU64>,
+    paused: Arc<AtomicBool>,
     done: Arc<AtomicBool>,
 }
 
@@ -76,7 +95,7 @@ impl Watchdog {
             TICK,
             move || run_loop.wake(),
             move || {
-                crate::log::note("watchdog", stalled);
+                best_effort(LOG_WAIT, move || crate::log::note("watchdog", stalled));
                 // SAFETY: ends the process at once. `exit` would run exit handlers, which could
                 // wait on the very thread that is stuck.
                 unsafe { libc::_exit(1) }
@@ -91,7 +110,9 @@ impl Watchdog {
     ) -> Self {
         let beats = Arc::new(AtomicU64::new(0));
         let done = Arc::new(AtomicBool::new(false));
+        let paused = Arc::new(AtomicBool::new(false));
         let (seen, finished) = (Arc::clone(&beats), Arc::clone(&done));
+        let held = Arc::clone(&paused);
         let spawned = std::thread::Builder::new()
             .name("kleari-watchdog".to_owned())
             .spawn(move || {
@@ -100,6 +121,10 @@ impl Watchdog {
                     std::thread::sleep(tick);
                     if finished.load(Ordering::Relaxed) {
                         return;
+                    }
+                    if held.load(Ordering::Relaxed) {
+                        stall.missed = 0;
+                        continue;
                     }
                     if stall.observe(seen.load(Ordering::Relaxed)) {
                         return on_stall();
@@ -111,12 +136,27 @@ impl Watchdog {
             // The tap still has its other limits (macOS's own timeout, and each tap's).
             crate::log::note("watchdog", "couldn't start; input is not being watched");
         }
-        Self { beats, done }
+        Self {
+            beats,
+            paused,
+            done,
+        }
     }
 
     /// The watched thread is still turning.
     pub fn beat(&self) {
         self.beats.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Stops counting while the tap is switched off, until `resume`.
+    pub fn pause(&self) {
+        self.paused.store(true, Ordering::Relaxed);
+    }
+
+    /// Counts again, from now: call just before switching the tap back on.
+    pub fn resume(&self) {
+        self.beat();
+        self.paused.store(false, Ordering::Relaxed);
     }
 }
 
@@ -128,9 +168,37 @@ impl Drop for Watchdog {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc;
-
     use super::*;
+
+    #[test]
+    fn a_stuck_log_write_does_not_hold_the_exit_up() {
+        let (release, held) = mpsc::channel::<()>();
+        let began = std::time::Instant::now();
+        // Simulated stall: the write blocks until the test lets it go.
+        best_effort(Duration::from_millis(20), move || {
+            let _ = held.recv();
+        });
+        assert!(began.elapsed() < Duration::from_secs(5));
+        drop(release);
+    }
+
+    #[test]
+    fn a_paused_watchdog_reports_nothing_until_it_resumes() {
+        let (stalled, reported) = mpsc::channel();
+        let watchdog = Watchdog::start_with(
+            Duration::from_millis(20),
+            || {},
+            move || {
+                let _ = stalled.send(());
+            },
+        );
+        watchdog.pause();
+        assert!(reported
+            .recv_timeout(Duration::from_millis(20) * (MISSED_TICKS * 3))
+            .is_err());
+        watchdog.resume();
+        assert!(reported.recv_timeout(Duration::from_secs(5)).is_ok());
+    }
 
     #[test]
     fn only_unbroken_silence_is_a_stall() {

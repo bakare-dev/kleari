@@ -99,17 +99,28 @@ pub fn remove_dock_icon(identifiers: &[&str]) -> DockIcon {
     if !changed {
         return DockIcon::Absent;
     }
-    let restarted = dock.synchronize()
-        && std::process::Command::new("/usr/bin/killall")
-            .arg("Dock")
-            .env_clear()
-            .status()
-            .is_ok_and(|status| status.success());
-    if restarted {
+    if dock.synchronize() && restart_dock() {
         DockIcon::Removed
     } else {
         DockIcon::Kept
     }
+}
+
+/// Asks this user's Dock to end, as `killall Dock` does; macOS starts it again at once.
+#[cfg(target_os = "macos")]
+fn restart_dock() -> bool {
+    use objc2_app_kit::NSRunningApplication;
+    use objc2_foundation::ns_string;
+
+    let docks =
+        NSRunningApplication::runningApplicationsWithBundleIdentifier(ns_string!("com.apple.dock"));
+    let mut asked = false;
+    for dock in docks.iter() {
+        let pid = dock.processIdentifier();
+        // SAFETY: a signal to one process; the check keeps it from meaning a group or all.
+        asked |= pid > 0 && unsafe { libc::kill(pid, libc::SIGTERM) } == 0;
+    }
+    asked
 }
 
 #[cfg(not(target_os = "macos"))]

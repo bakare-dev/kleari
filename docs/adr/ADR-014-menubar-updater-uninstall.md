@@ -103,8 +103,8 @@
       environment, and the old identifier's reset through a stub if the move left it
       (ADR-024).
     - Once the app has moved, if the Dock lists it (pinned or recent), removes only those
-      entries from the Dock's own settings (`com.apple.dock`, by bundle identifier) and runs
-      `/usr/bin/killall Dock` to show it. macOS has no way for an app to unpin itself, so
+      entries from the Dock's own settings (`com.apple.dock`, by bundle identifier) and sends
+      the Dock the signal `killall Dock` would, so macOS restarts it (no program is run). macOS has no way for an app to unpin itself, so
       this is the one time Kleari changes another program's settings; the confirmation says
       so (owner's decision).
     - The result lists what was moved and what wasn't, says whether macOS forgot Kleari's
