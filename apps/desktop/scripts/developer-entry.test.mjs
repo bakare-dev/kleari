@@ -14,7 +14,7 @@ test("an offered Android SDK is check first, never low risk, and says what remov
   const rules = resolveRules(sdk, "abc");
   assert.equal(rules.risk, "check");
   assert.equal(rules.inspectOnly, false);
-  assert.equal(rules.after, "Android Studio isn't installed, but other tools such as Flutter, React Native, Gradle or IntelliJ IDEA may still use this SDK; removing it means downloading it again.");
+  assert.equal(rules.after, "Kleari didn't find Android Studio; if you keep it somewhere unusual, leave this alone. Other tools such as Flutter, React Native, Gradle or IntelliJ IDEA may still use this SDK; removing it means downloading it again.");
   assert.deepEqual(reviewIdsFor(rules.inspectOnly, "abc"), ["abc"]);
 });
 

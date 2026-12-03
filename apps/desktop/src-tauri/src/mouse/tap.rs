@@ -26,6 +26,7 @@ use objc2_core_graphics::{
 use super::config::{Clicks, Modifiers, MouseSettings, LEFT, RIGHT};
 use super::engine::{glide_step, Effect, Engine, Input, Keys, Output};
 use super::failopen::{Decision, Disabled, GiveUp, Kind, Supervisor};
+use super::watchdog::Watchdog;
 
 /// Marks events Kleari posts ("MPMS"), in the field macOS keeps for the poster's own use.
 const OURS: i64 = 0x4D50_4D53;
@@ -231,6 +232,10 @@ fn run(
             run_loop.add_source(Some(&source), mode);
             // SAFETY: the callback reads `port` only on this thread, inside the run loop below.
             unsafe { &*context }.port.replace(Some(port.clone()));
+            let watchdog = Watchdog::start(
+                "mouse tap stopped responding; Kleari quit",
+                run_loop.clone(),
+            );
             CGEvent::tap_enable(&port, true);
             alive.store(true, Ordering::Relaxed);
             crate::log::note_number(
@@ -268,6 +273,7 @@ fn run(
             let _ = ready.send(());
             while wanted.load(Ordering::Relaxed) {
                 CFRunLoop::run_in_mode(mode, CHECK_SECONDS, false);
+                watchdog.beat();
                 // macOS switched the tap off (the callback only noted it): while it is off every
                 // event passes untouched. Switched back on only if Accessibility is still
                 // allowed and it hasn't timed out repeatedly; otherwise it is torn down and

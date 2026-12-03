@@ -12,9 +12,53 @@ const STUDIO_ID: &str = "com.google.android.studio";
 /// Where older JetBrains Toolbox versions keep it, outside the apps folders.
 const TOOLBOX_STUDIO: &str = "Library/Application Support/JetBrains/Toolbox/apps/AndroidStudio";
 
-/// Whether Android Studio is certainly not in `app_folders` (`apps::app_folders`) or an older
-/// Toolbox's folder. Anything that can't be read counts as installed (fail closed).
+/// Whether Kleari finds no Android Studio: none that macOS knows of, wherever it is kept, none
+/// in `app_folders` (`apps::app_folders`) and none in an older Toolbox's folder. Anything
+/// that can't be read counts as installed (fail closed). A copy macOS has never registered,
+/// kept outside those folders, isn't found.
 pub fn studio_absent(home: Option<&Path>, app_folders: &[PathBuf]) -> bool {
+    !any_in_use(&registered_studios()) && absent_from(home, app_folders)
+}
+
+/// Where macOS (Launch Services) says apps with Android Studio's bundle IDs are.
+#[cfg(all(target_os = "macos", not(test)))]
+fn registered_studios() -> Vec<PathBuf> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::NSString;
+
+    let workspace = NSWorkspace::sharedWorkspace();
+    ["", "-EAP", ".preview"]
+        .iter()
+        .flat_map(|suffix| {
+            let id = NSString::from_str(&format!("{STUDIO_ID}{suffix}"));
+            workspace
+                .URLsForApplicationsWithBundleIdentifier(&id)
+                .iter()
+                .filter_map(|url| url.path().map(|path| PathBuf::from(path.to_string())))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Tests don't depend on what this machine has installed; other targets have no such list.
+#[cfg(not(all(target_os = "macos", not(test))))]
+fn registered_studios() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// Whether any of `copies` is still there and not in a Trash.
+fn any_in_use(copies: &[PathBuf]) -> bool {
+    copies.iter().any(|copy| {
+        let trashed = copy
+            .components()
+            .any(|part| matches!(part.as_os_str().to_str(), Some(".Trash" | ".Trashes")));
+        let gone = std::fs::symlink_metadata(copy)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+        !trashed && !gone
+    })
+}
+
+fn absent_from(home: Option<&Path>, app_folders: &[PathBuf]) -> bool {
     let no_toolbox = home.is_some_and(|home| {
         std::fs::symlink_metadata(home.join(TOOLBOX_STUDIO))
             .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
@@ -132,6 +176,17 @@ mod tests {
         )
         .expect("link");
         assert!(!fixture.absent());
+    }
+
+    #[test]
+    fn a_copy_macos_knows_of_counts_wherever_it_is_unless_gone_or_in_the_trash() {
+        let fixture = Fixture::new("elsewhere");
+        let elsewhere = fixture.app("Development/Android Studio.app", STUDIO_ID);
+        assert!(any_in_use(&[elsewhere]));
+        let trashed = fixture.app(".Trash/Android Studio.app", STUDIO_ID);
+        assert!(!any_in_use(&[trashed]));
+        assert!(!any_in_use(&[fixture.0.join("Removed/Android Studio.app")]));
+        assert!(!any_in_use(&[]));
     }
 
     #[test]

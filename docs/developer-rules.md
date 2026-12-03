@@ -37,10 +37,12 @@ or Android Studio.
 ### Android SDK
 
 While Android Studio is installed the SDK is inspect only. Android Studio is looked for by
-its bundle ID (`com.google.android.studio`, including preview builds, under any name) in
-`/Applications`, `/Applications/Utilities`, `~/Applications` and their subfolders, and in the
-folder older JetBrains Toolbox versions use. If any of that can't be read, it counts as
-installed. A copy kept anywhere else isn't found.
+its bundle ID (`com.google.android.studio`, including preview builds, under any name): macOS
+is asked where apps with that ID are, wherever they are kept, and Kleari also reads
+`/Applications`, `/Applications/Utilities`, `~/Applications` and their subfolders, and the
+folder older JetBrains Toolbox versions use. A copy in the Trash doesn't count. If any of
+those folders can't be read, it counts as installed. A copy macOS has never registered, kept
+outside those folders, isn't found, so check before removing the SDK.
 
 Without Android Studio the SDK can be selected as "Check first": it is never preselected or
 picked by "Select low risk", and it goes through the same preview as other items.

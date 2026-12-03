@@ -23,8 +23,6 @@ mod menubar;
 mod mouse;
 mod notifications;
 mod persistence;
-#[cfg(target_os = "macos")]
-mod popover_panel;
 mod preferences;
 mod quarantine;
 mod schedule;
@@ -139,15 +137,6 @@ pub fn run() {
                     window.app_handle().exit(0);
                 }
             }
-            // ⌘W on the popover only hides it: it must not be destroyed while floating
-            // (`popover_panel`).
-            tauri::WindowEvent::CloseRequested { api, .. }
-                if window.label() == menubar::POPOVER =>
-            {
-                api.prevent_close();
-                // Best effort: if hiding fails it simply stays open.
-                let _ = window.hide();
-            }
             // The popover closes when you click elsewhere.
             tauri::WindowEvent::Focused(false) if window.label() == menubar::POPOVER => {
                 menubar::close_on_blur(window);
@@ -261,7 +250,6 @@ pub fn run() {
             // next launch).
             if let tauri::RunEvent::Exit = _event {
                 mouse::release_input(_app);
-                menubar::release_popover(_app);
                 log::note("kleari", "quit");
             }
         });

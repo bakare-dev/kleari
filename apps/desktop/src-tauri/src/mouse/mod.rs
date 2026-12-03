@@ -19,6 +19,9 @@ pub mod probe;
 pub mod recorder;
 #[cfg(target_os = "macos")]
 mod tap;
+// Only the macOS taps are watched; on other targets only its tests use it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod watchdog;
 pub mod window;
 
 #[cfg(target_os = "macos")]

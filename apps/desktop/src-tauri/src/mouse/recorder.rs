@@ -289,7 +289,7 @@ mod macos {
     use std::sync::{mpsc, Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
-    use objc2_core_foundation::{kCFRunLoopDefaultMode, CFMachPort, CFRetained, CFRunLoop};
+    use objc2_core_foundation::{kCFRunLoopDefaultMode, CFMachPort, CFRunLoop};
     use objc2_core_graphics::{
         CGEvent, CGEventField, CGEventFlags, CGEventTapLocation, CGEventTapOptions,
         CGEventTapPlacement, CGEventTapProxy, CGEventType,
@@ -302,6 +302,9 @@ mod macos {
     };
     use crate::history::History;
     use crate::mouse::config::Modifiers;
+    use crate::mouse::failopen::{Decision, Disabled, Kind, Supervisor};
+    use crate::mouse::tap;
+    use crate::mouse::watchdog::Watchdog;
 
     /// How often the recording's thread checks whether it should end.
     const CHECK_SECONDS: f64 = 0.1;
@@ -451,7 +454,8 @@ mod macos {
     struct Context {
         app: AppHandle,
         number: u64,
-        port: std::cell::RefCell<Option<CFRetained<CFMachPort>>>,
+        /// macOS switched the tap off; the recording's thread decides what follows.
+        disabled: Disabled,
     }
 
     impl Context {
@@ -479,7 +483,7 @@ mod macos {
         let context = Box::into_raw(Box::new(Context {
             app: app.clone(),
             number,
-            port: std::cell::RefCell::new(None),
+            disabled: Disabled::default(),
         }));
         let mask = bit(CGEventType::KeyDown) | bit(CGEventType::KeyUp);
         // SAFETY: `callback` matches the tap callback type and only reads `context`, which lives
@@ -496,6 +500,7 @@ mod macos {
         };
         let mut captured = false;
         let mut timed_out = false;
+        let mut switched_off = false;
         if let Some(port) = port {
             if let (Some(source), Some(run_loop)) = (
                 CFMachPort::new_run_loop_source(None, Some(&port), 0),
@@ -504,8 +509,6 @@ mod macos {
                 // SAFETY: a static macOS defines; read once here.
                 let mode = unsafe { kCFRunLoopDefaultMode };
                 run_loop.add_source(Some(&source), mode);
-                // SAFETY: the callback reads `port` only on this thread, inside the run loop.
-                unsafe { &*context }.port.replace(Some(port.clone()));
                 // `start` gave up waiting, or the page already stopped this recording: never
                 // capture the keyboard or touch the system shortcuts.
                 if CURRENT.load(Ordering::Relaxed) == number {
@@ -513,6 +516,11 @@ mod macos {
                         numbers: suspend(&app),
                         app: app.clone(),
                     };
+                    let watchdog = Watchdog::start(
+                        "shortcut recorder stopped responding; Kleari quit",
+                        run_loop.clone(),
+                    );
+                    let mut supervisor = Supervisor::default();
                     CGEvent::tap_enable(&port, true);
                     captured = true;
                     crate::log::note("recorder", "shortcut recording started");
@@ -527,6 +535,20 @@ mod macos {
                             break;
                         }
                         CFRunLoop::run_in_mode(mode, CHECK_SECONDS, false);
+                        watchdog.beat();
+                        // Switched back on only while allowed and rarely timing out
+                        // (`failopen`); otherwise the recording ends.
+                        // SAFETY: `context` lives until after this loop.
+                        if let Some(kind) = unsafe { &*context }.disabled.take() {
+                            if let Decision::TearDown(_) =
+                                supervisor.decide(kind, Instant::now(), tap::allowed)
+                            {
+                                switched_off = true;
+                                stop(number);
+                                break;
+                            }
+                            CGEvent::tap_enable(&port, true);
+                        }
                     }
                     CGEvent::tap_enable(&port, false);
                     // `_suspended` drops here: the system shortcuts are back on.
@@ -539,6 +561,8 @@ mod macos {
                 "recorder",
                 if timed_out {
                     "shortcut recording ended: time ran out"
+                } else if switched_off {
+                    "shortcut recording ended: macOS turned the keyboard tap off"
                 } else {
                     "shortcut recording ended"
                 },
@@ -554,7 +578,7 @@ mod macos {
         let _ = RUNNING.compare_exchange(number, 0, Ordering::Relaxed, Ordering::Relaxed);
         // SAFETY: the tap is invalidated (or was never made), so the callback can't run again.
         drop(unsafe { Box::from_raw(context) });
-        if timed_out {
+        if timed_out || switched_off {
             // A page that went away just misses it.
             let _ = app.emit(RECORD_EVENT, Recorded::Ended);
         }
@@ -583,8 +607,16 @@ mod macos {
         let context = unsafe { &*user.cast::<Context>() };
         if kind == CGEventType::TapDisabledByTimeout || kind == CGEventType::TapDisabledByUserInput
         {
-            if let Some(port) = context.port.borrow().as_ref() {
-                CGEvent::tap_enable(port, true);
+            // Only noted: the recording's thread decides, outside the path of the input.
+            context
+                .disabled
+                .record(if kind == CGEventType::TapDisabledByTimeout {
+                    Kind::Timeout
+                } else {
+                    Kind::UserInput
+                });
+            if let Some(run_loop) = CFRunLoop::current() {
+                run_loop.stop();
             }
             return pass;
         }

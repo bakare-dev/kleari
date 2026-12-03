@@ -10,7 +10,7 @@ interface Rules {
 
 export const androidSdkWhenOffered = {
   risk: "check",
-  after: "Android Studio isn't installed, but other tools such as Flutter, React Native, Gradle or IntelliJ IDEA may still use this SDK; removing it means downloading it again.",
+  after: "Kleari didn't find Android Studio; if you keep it somewhere unusual, leave this alone. Other tools such as Flutter, React Native, Gradle or IntelliJ IDEA may still use this SDK; removing it means downloading it again.",
 } as const;
 
 export function resolveRules(meta: Rules & { whenOffered?: Pick<Rules, "risk" | "after"> }, reviewId: string | null): Rules {

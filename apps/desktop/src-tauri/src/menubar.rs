@@ -146,28 +146,12 @@ pub fn apply(app: &AppHandle, on: bool) -> tauri::Result<()> {
         // Closed, not hidden: a hidden window would keep Kleari running with no way back
         // once the main window closes.
         if let Some(popover) = app.get_webview_window(POPOVER) {
-            release_popover(app);
             let _ = popover.destroy();
         }
         // With no menu-bar item, a hidden window would leave Kleari unreachable.
         show_main(app);
     }
     Ok(())
-}
-
-/// Makes the popover safe to destroy (`popover_panel::unfloat`): before the menu-bar item
-/// goes, and as the app quits. Must run on the main thread.
-pub fn release_popover(app: &AppHandle) {
-    #[cfg(target_os = "macos")]
-    if let Some(Ok(ns_window)) = app
-        .get_webview_window(POPOVER)
-        .map(|popover| popover.ns_window())
-    {
-        // SAFETY: Tauri's pointer to a live window, on the main thread.
-        unsafe { crate::popover_panel::unfloat(ns_window) };
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = app;
 }
 
 /// `apply` from a command thread: runs it on the main thread and waits for the outcome.
@@ -193,7 +177,7 @@ fn popover(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     if let Some(window) = app.get_webview_window(POPOVER) {
         return Ok(window);
     }
-    let window = WebviewWindowBuilder::new(app, POPOVER, WebviewUrl::App("index.html".into()))
+    WebviewWindowBuilder::new(app, POPOVER, WebviewUrl::App("index.html".into()))
         .title("Kleari")
         .inner_size(POPOVER_WIDTH, POPOVER_HEIGHT)
         .resizable(false)
@@ -211,34 +195,11 @@ fn popover(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
         .shadow(true)
         .always_on_top(true)
         .skip_taskbar(true)
-        // Opens on whichever desktop the icon is clicked, not only the main window's.
+        // Opens on whichever desktop the icon is clicked, not only the main window's. Not over
+        // another app's full-screen space: macOS only allows a panel there.
         .visible_on_all_workspaces(true)
         .visible(false)
-        .build()?;
-    // And over full-screen apps. If that can't be done, it still opens on ordinary desktops.
-    #[cfg(target_os = "macos")]
-    if !window.ns_window().is_ok_and(|ns_window| {
-        // SAFETY: Tauri's pointer to the window just made, which `window` keeps alive.
-        unsafe { crate::popover_panel::float(ns_window) }
-    }) {
-        crate::log::note("menubar", "popover can't open over full-screen apps");
-    }
-    Ok(window)
-}
-
-/// Gives the shown popover keyboard focus. A floating panel takes it without activating
-/// Kleari; activating would take macOS away from a full-screen app to Kleari's own desktop.
-fn focus_popover(window: &tauri::WebviewWindow) {
-    #[cfg(target_os = "macos")]
-    if window.ns_window().is_ok_and(|ns_window| {
-        // SAFETY: Tauri's pointer to a live window, on the main thread (the tray's events).
-        unsafe { crate::popover_panel::is_floating(ns_window) }
-    }) {
-        // `show` already made it the key window.
-        return;
-    }
-    // Best effort: without focus it stays open until the next click on the icon.
-    let _ = window.set_focus();
+        .build()
 }
 
 /// Opens the popover below the menu-bar icon, or closes it if it is open.
@@ -283,7 +244,7 @@ fn toggle_popover(app: &AppHandle, icon: Rect) {
         }
     }
     let _ = window.show();
-    focus_popover(&window);
+    let _ = window.set_focus();
 }
 
 /// A rectangle in points (logical pixels).
