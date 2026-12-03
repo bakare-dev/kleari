@@ -102,14 +102,15 @@ pub fn remove_dock_icon(identifiers: &[&str]) -> DockIcon {
     if !changed {
         return DockIcon::Absent;
     }
-    // The restarted Dock is read back, in case it wrote its old lists again as it ended.
+    // The lists are read back after the restart, in case the Dock wrote its old ones again as
+    // it ended; the second `synchronize` fetches what is stored now.
     let listed = || {
         DOCK_LISTS.iter().any(|list| {
             dock.arrayForKey(&NSString::from_str(list))
                 .is_some_and(|entries| without_apps(&entries, identifiers).is_some())
         })
     };
-    if dock.synchronize() && restart_dock() && !listed() {
+    if dock.synchronize() && restart_dock() && dock.synchronize() && !listed() {
         DockIcon::Removed
     } else {
         DockIcon::Kept
