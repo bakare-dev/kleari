@@ -6,6 +6,8 @@ All notable user-facing changes to Kleari are documented here. This file follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-03
+
 ### Added
 
 - **A more useful menu-bar popover.** An overall status (Good, Attention or Critical, judged only from real conditions), storage with space available, memory pressure and swap, a network row, the five busiest apps by CPU and by memory, insights that say why they appear and what to do, a cleanup summary with an explicit Quick Scan and Review cleanup, and quick actions for Large Files, Developer Cleanup, Recovery and the keyboard lock. Each card opens its own screen, including new Battery, Network and Large Files destinations.
@@ -344,7 +346,8 @@ The first release of Kleari.
   **Beta updates** in Settings › About to also get betas.
 - **Uninstall** from Settings › About, moving Kleari and its data to the Trash.
 
-[Unreleased]: https://github.com/bakare-dev/kleari/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/bakare-dev/kleari/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/bakare-dev/kleari/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/bakare-dev/kleari/compare/v0.1.0-beta.6...v1.0.0
 [0.1.0-beta.6]: https://github.com/bakare-dev/kleari/compare/v0.1.0-beta.5...v0.1.0-beta.6
 [0.1.0-beta.5]: https://github.com/bakare-dev/kleari/compare/v0.1.0-beta.4...v0.1.0-beta.5
