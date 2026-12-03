@@ -43,7 +43,7 @@
     "targets": ["app", "dmg"],
     "icon": ["icons/icon.png", "icons/icon.icns"],
     "category": "Utility",
-    "shortDescription": "Local-first Mac maintenance",
+    "shortDescription": "Your Mac. Understood. Optimised.",
     "longDescription": "Kleari keeps your Mac clean and fast, on this Mac only: storage, cleanup with quarantine, system readings, developer caches and your mouse.",
     "macOS": {
       "signingIdentity": "-",

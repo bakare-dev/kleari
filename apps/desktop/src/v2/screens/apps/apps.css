@@ -18,3 +18,25 @@
   gap: 10px;
   flex-wrap: wrap;
 }
+
+.apps-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.apps-group-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.apps-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--v2-accent, inherit);
+  text-decoration: underline;
+  cursor: pointer;
+}

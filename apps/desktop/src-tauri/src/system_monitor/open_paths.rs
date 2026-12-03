@@ -114,7 +114,7 @@ struct VnodeFdInfoWithPath {
 const PROC_PIDFDVNODEPATHINFO: libc::c_int = 2;
 
 #[cfg(target_os = "macos")]
-fn all_pids() -> Result<Vec<libc::pid_t>, Unavailable> {
+pub(crate) fn all_pids() -> Result<Vec<libc::pid_t>, Unavailable> {
     // Room for processes started between the count and the listing.
     let mut capacity = 512_usize;
     loop {
@@ -174,7 +174,7 @@ fn working_folder(pid: libc::pid_t) -> Option<PathBuf> {
 
 /// The path of the program process `pid` runs.
 #[cfg(target_os = "macos")]
-fn executable(pid: libc::pid_t) -> Option<PathBuf> {
+pub(crate) fn executable(pid: libc::pid_t) -> Option<PathBuf> {
     use std::os::unix::ffi::OsStrExt;
     let capacity = usize::try_from(libc::PROC_PIDPATHINFO_MAXSIZE).ok()?;
     let mut buffer = vec![0_u8; capacity];

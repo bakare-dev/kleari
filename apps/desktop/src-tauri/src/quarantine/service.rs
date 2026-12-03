@@ -2,6 +2,8 @@
 //! history. Paths stay in Rust: the frontend gets item IDs, names and `~/…` locations.
 
 use std::collections::HashMap;
+use std::ffi::CString;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -222,13 +224,19 @@ pub struct BatchView {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "status", rename_all = "camelCase")]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum QuarantineList {
     Available {
         /// The quarantine folder, shown as `~/…`.
         folder: String,
         /// Newest first.
         batches: Vec<BatchView>,
+        /// Free bytes on the volume holding the quarantine folder; `None` when unreadable.
+        available_bytes: Option<u64>,
     },
     /// The history can't be read, so nothing can be restored or deleted from here; the
     /// items themselves are untouched in the folder.
@@ -348,7 +356,33 @@ pub fn list(db: &Database, store: &Store, scope: Option<&Scope<'_>>) -> Quaranti
     QuarantineList::Available {
         folder,
         batches: views,
+        available_bytes: volume_available(&store.path()),
     }
+}
+
+/// Bytes free to the user from a `statvfs` reading; `None` for a reading that can't be right.
+pub(super) fn available_from(blocks: u64, block_size: u64) -> Option<u64> {
+    if block_size == 0 {
+        return None;
+    }
+    blocks.checked_mul(block_size)
+}
+
+/// Free bytes on the volume holding `path`, or `None` if it can't be read.
+// `f_bavail` is 32 bits on macOS and already a `u64` on Linux, where CI also lints this.
+#[allow(clippy::useless_conversion)]
+fn volume_available(path: &Path) -> Option<u64> {
+    let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: `c_path` is a valid NUL-terminated string and `stats` is a valid out-pointer;
+    // it is only read after `statvfs` reports success.
+    let read = unsafe { libc::statvfs(c_path.as_ptr(), stats.as_mut_ptr()) };
+    if read != 0 {
+        return None;
+    }
+    // SAFETY: `statvfs` returned 0, so it filled `stats`.
+    let stats = unsafe { stats.assume_init() };
+    available_from(u64::from(stats.f_bavail), stats.f_frsize)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

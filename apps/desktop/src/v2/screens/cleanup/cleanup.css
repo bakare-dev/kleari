@@ -579,3 +579,14 @@
   width: 28px;
   height: 28px;
 }
+
+.clean-change {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.clean-change span {
+  color: var(--mp-text-2);
+}

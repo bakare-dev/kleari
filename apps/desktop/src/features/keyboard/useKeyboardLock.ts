@@ -36,7 +36,11 @@ export function useKeyboardLock() {
     let closed = false;
     listen<unknown>(LOCK_EVENT, (event) => {
       try {
-        setState(parseLockState(event.payload));
+        const next = parseLockState(event.payload);
+        setState(next);
+        if (next.state === "unlocked" && next.reason === "switchedOff") {
+          setError("macOS switched the keyboard lock off, so Kleari unlocked the keyboard.");
+        }
       } catch {
         // Deliberate: a malformed event changes nothing shown; the next one, or a read, corrects it.
       }

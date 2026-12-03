@@ -23,7 +23,7 @@ setup could cost you data or time. When you approve them, Kleari can:
 - **change how your mouse works**, and while you record a shortcut, briefly turn off macOS's own
   shortcuts such as ⌘⇥ and Spotlight.
 
-What it moves can be restored from quarantine until you delete it. To stay safe:
+What it puts in quarantine can be restored until you delete it. To stay safe:
 
 - **Keep a current backup**, for example with Time Machine, before cleaning up.
 - **Read the preview** before you approve a move or a permanent delete.

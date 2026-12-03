@@ -238,6 +238,22 @@ fn installed_apps_list_their_leftovers_without_sending_them() {
             "com.example.Fake.plist",
         ]
     );
+    let mut kinds: Vec<(&str, LeftoverKind)> = app
+        .leftovers
+        .iter()
+        .map(|left| (left.location.as_str(), left.kind))
+        .collect();
+    kinds.sort_by_key(|(location, _)| *location);
+    assert_eq!(
+        kinds,
+        [
+            ("~/Library/Application Support", LeftoverKind::SupportData),
+            ("~/Library/Application Support", LeftoverKind::SupportData),
+            ("~/Library/Caches", LeftoverKind::Caches),
+            ("~/Library/Preferences", LeftoverKind::Preferences),
+            ("~/Library/Preferences/ByHost", LeftoverKind::Preferences),
+        ]
+    );
     // An installed app's leftovers go to the review only once it is removed.
     assert!(app.leftovers.iter().all(|left| left.review_id.is_none()));
     assert!(review
@@ -632,4 +648,45 @@ fn leftover_bounds_follow_the_owner_and_never_reach_apples_data() {
         home,
         None
     ));
+}
+
+#[test]
+fn leftover_kind_follows_the_top_level_library_folder() {
+    let kind = |path: &str| leftover_kind(Path::new(path));
+    assert_eq!(
+        kind("Preferences/com.example.plist"),
+        LeftoverKind::Preferences
+    );
+    assert_eq!(
+        kind("Preferences/ByHost/com.example.1234.plist"),
+        LeftoverKind::Preferences
+    );
+    assert_eq!(kind("Caches/com.example"), LeftoverKind::Caches);
+    for data in [
+        "HTTPStorages/com.example",
+        "WebKit/com.example",
+        "Application Support/Example",
+        "Containers/com.example",
+        "Group Containers/TEAM.com.example",
+        "Saved Application State/com.example.savedState",
+        "Logs/Example",
+        "Cookies/com.example.binarycookies",
+        "Application Scripts/com.example",
+        "LaunchAgents/com.example.helper.plist",
+    ] {
+        assert_eq!(kind(data), LeftoverKind::SupportData, "{data}");
+    }
+    assert_eq!(kind("Mail/Example"), LeftoverKind::Other);
+    assert_eq!(kind(""), LeftoverKind::Other);
+    // A look-alike name is not a Library folder of that kind.
+    assert_eq!(kind("Caches2/com.example"), LeftoverKind::Other);
+}
+
+#[test]
+fn leftover_kind_is_always_sent_in_camel_case() {
+    let json = |kind| serde_json::to_string(&kind).expect("json");
+    assert_eq!(json(LeftoverKind::Preferences), "\"preferences\"");
+    assert_eq!(json(LeftoverKind::Caches), "\"caches\"");
+    assert_eq!(json(LeftoverKind::SupportData), "\"supportData\"");
+    assert_eq!(json(LeftoverKind::Other), "\"other\"");
 }

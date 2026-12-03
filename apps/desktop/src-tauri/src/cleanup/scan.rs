@@ -463,7 +463,10 @@ impl<'a> Collector<'a> {
     fn catalog_caches(&mut self) {
         let caches = self.ctx.home.join("Library/Caches");
         for cache in catalog::CACHES {
-            if cache.id.starts_with("xcode") || cache.id.starts_with("simulator") {
+            if cache.id.starts_with("xcode")
+                || cache.id.starts_with("simulator")
+                || cache.id.starts_with("android")
+            {
                 continue;
             }
             for &location in cache.paths {

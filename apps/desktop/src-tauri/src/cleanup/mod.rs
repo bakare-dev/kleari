@@ -77,6 +77,9 @@ pub struct StoredFacts {
     pub larger_than: u64,
     /// For app leftovers: their app was removed with Kleari.
     pub owner_removed: bool,
+    /// For the Android SDK: Android Studio wasn't installed when it was prepared. Looked for
+    /// again before it is previewed or moved.
+    pub android_studio_absent: bool,
 }
 
 const XCODE_BUNDLE: &str = "com.apple.dt.Xcode";
@@ -119,6 +122,7 @@ pub fn assess_now(
             larger_than: stored.larger_than,
             same_volume,
             owner_removed: stored.owner_removed,
+            android_studio_absent: stored.android_studio_absent,
         },
     )
 }
@@ -347,6 +351,44 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The items that aren't inside another item's path (and, of items at the same path, the first
+/// only), in their original order. Moving a folder moves what is in it, so an item inside
+/// another would count the same bytes twice in a total. Compared by path component.
+fn without_nested<'a>(items: &[&'a Candidate]) -> Vec<&'a Candidate> {
+    // Component-wise ordering puts a folder right before everything inside it.
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by(|&a, &b| items[a].path.cmp(&items[b].path).then(a.cmp(&b)));
+    let mut keep = vec![false; items.len()];
+    let mut outer: Option<&Path> = None;
+    for index in order {
+        let path = items[index].path.as_path();
+        if outer.is_some_and(|outer| path.starts_with(outer)) {
+            continue;
+        }
+        keep[index] = true;
+        outer = Some(path);
+    }
+    items
+        .iter()
+        .zip(keep)
+        .filter_map(|(item, keep)| keep.then_some(*item))
+        .collect()
+}
+
+/// `without_nested` for a whole scan's findings, so everything made from them (the history
+/// entry, the notification, the review) counts each folder once.
+pub fn without_nested_items(items: Vec<Candidate>) -> Vec<Candidate> {
+    let refs: Vec<&Candidate> = items.iter().collect();
+    let kept: std::collections::HashSet<String> = without_nested(&refs)
+        .into_iter()
+        .map(|item| item.id.clone())
+        .collect();
+    items
+        .into_iter()
+        .filter(|item| kept.contains(&item.id))
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScanBusy;
 
@@ -363,6 +405,10 @@ impl CleanupState {
 
     pub fn end_scan(&self) {
         *lock(&self.active) = None;
+    }
+
+    pub fn is_scanning(&self) -> bool {
+        lock(&self.active).is_some()
     }
 
     pub fn cancel_scan(&self) {
@@ -391,10 +437,13 @@ impl CleanupState {
     /// The scan's findings: what Cleanup suggests (never another page's items).
     pub fn review(&self) -> Review {
         let inner = lock(&self.inner);
-        let mut findings: Vec<Finding> = inner
+        let items: Vec<&Candidate> = inner
             .scan
             .iter()
             .flat_map(|(_, items)| items.iter())
+            .collect();
+        let mut findings: Vec<Finding> = without_nested(&items)
+            .into_iter()
             .map(Candidate::finding)
             .collect();
         findings.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
@@ -446,8 +495,8 @@ impl CleanupState {
         lock(&self.inner).preview.clone()
     }
 
-    /// Removes moved items, and every other entry for the same path (a page's item may also
-    /// be one of the scan's findings), and drops the preview.
+    /// Removes moved items, every other entry for the same path (a page's item may also be one
+    /// of the scan's findings) or inside it, and drops the preview.
     pub fn remove(&self, ids: &[String]) {
         let mut inner = lock(&self.inner);
         let paths: Vec<PathBuf> = inner
@@ -457,7 +506,10 @@ impl CleanupState {
             .filter(|item| ids.contains(&item.id))
             .map(|item| item.path.clone())
             .collect();
-        let gone = |item: &Candidate| ids.contains(&item.id) || paths.contains(&item.path);
+        // What was inside a moved folder moved with it, so it is gone too.
+        let gone = |item: &Candidate| {
+            ids.contains(&item.id) || paths.iter().any(|moved| item.path.starts_with(moved))
+        };
         inner.direct.retain(|item| !gone(item));
         if let Some((_, items)) = inner.scan.as_mut() {
             items.retain(|item| !gone(item));

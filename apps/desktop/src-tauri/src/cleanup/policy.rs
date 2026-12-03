@@ -3,8 +3,9 @@
 //! Kleari will move it now) are separate: a low risk never makes an item eligible by itself.
 //!
 //! Two checks apply to every item:
-//! - `assess` classifies it from what the scan observed (running apps, a lockfile, the last
-//!   commit, its age, its volume).
+//! - `assess` classifies it from what the scan observed (running apps, whether the project's
+//!   files are open, a lockfile, an item's age, its volume). A project's last-commit age is
+//!   shown to you but is not used here.
 //! - `within_bounds` confirms its path is one of the fixed places its kind may come from.
 //!   It runs again immediately before anything moves.
 
@@ -104,6 +105,8 @@ pub enum WhyNot {
     AppleCache,
     /// Delete simulators and runtimes in Xcode so it stays consistent.
     ManageInXcode,
+    /// Emulators and SDK packages are managed in Android Studio.
+    ManageInAndroidStudio,
     /// Large and old files are yours to decide about in Finder.
     UserFile,
     /// It's on another disk than the quarantine folder.
@@ -465,7 +468,7 @@ pub struct Facts<'a> {
     pub simulator_running: bool,
     /// For `node_modules`: whether a lockfile sits next to it.
     pub lockfile: bool,
-    /// For build folders: the project's last commit was within the active window.
+    /// For build folders: something in the project is open in an app now (not its commit age).
     pub project_active: bool,
     /// Days since anything inside changed (logs, temp) or since it was opened (old files).
     pub idle_days: u64,
@@ -476,6 +479,8 @@ pub struct Facts<'a> {
     /// For app leftovers: the app was removed with Kleari just now, so they are certainly
     /// its data rather than matched by name alone.
     pub owner_removed: bool,
+    /// For the Android SDK: Android Studio is certainly not installed (false when unknown).
+    pub android_studio_absent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -777,6 +782,47 @@ fn assess_catalog(id: &str, facts: &Facts<'_>) -> Assessment {
             Eligibility::InspectOnly,
             WhyNot::ManageInXcode,
             vec![warn(E::SimulatorData)],
+        ),
+        // Without Android Studio the SDK is yours to remove, after checking: command-line
+        // tools may still use it. `project_active` is whether anything inside is open.
+        "androidSdk" if facts.android_studio_absent && facts.project_active => blocked(
+            Risk::Medium,
+            Certainty::High,
+            Eligibility::NotNow,
+            WhyNot::OpenInApp,
+            vec![ok(E::Toolchain), warn(E::OpenInApp)],
+        ),
+        "androidSdk" if facts.android_studio_absent => eligible(
+            Risk::Medium,
+            Certainty::Medium,
+            vec![ok(E::Toolchain), warn(E::ReinstallNeeded)],
+        ),
+        // Emulators hold saved data nothing recreates: yours to remove only without Android
+        // Studio, and not while one is running.
+        "androidAvd" if facts.android_studio_absent && facts.project_active => blocked(
+            Risk::Medium,
+            Certainty::High,
+            Eligibility::NotNow,
+            WhyNot::OpenInApp,
+            vec![warn(E::LosesAppData), warn(E::OpenInApp)],
+        ),
+        "androidAvd" if facts.android_studio_absent => {
+            eligible(Risk::Medium, Certainty::Medium, vec![warn(E::LosesAppData)])
+        }
+        // With Android Studio, emulators and the SDK are managed there.
+        "androidAvd" => blocked(
+            Risk::Medium,
+            Certainty::High,
+            Eligibility::InspectOnly,
+            WhyNot::ManageInAndroidStudio,
+            vec![warn(E::LosesAppData)],
+        ),
+        "androidSdk" => blocked(
+            Risk::Medium,
+            Certainty::High,
+            Eligibility::InspectOnly,
+            WhyNot::ManageInAndroidStudio,
+            vec![ok(E::Toolchain), warn(E::ReinstallNeeded)],
         ),
         "xcodeDerivedData" => assess_kind(&Kind::DerivedData, facts),
         "xcodeArchives" => assess_kind(&Kind::Archive, facts),

@@ -31,6 +31,10 @@ export interface NetworkRates {
   receivedBytesPerSecond: number;
   transmittedBytesPerSecond: number;
   windowMs: number;
+  /** Whether the Mac has a network connection; `null` when an older payload doesn't say. */
+  state: "connected" | "offline" | null;
+  /** The active interface's BSD name (such as "en0"); `null` when not reported. It is not a claim of Wi-Fi or Ethernet. */
+  interface: string | null;
 }
 
 export interface DiskRates {
@@ -241,6 +245,14 @@ export function parseSystemActivity(payload: unknown): SystemActivity {
       receivedBytesPerSecond: finiteNonNegative(network.receivedBytesPerSecond, "network.receivedBytesPerSecond"),
       transmittedBytesPerSecond: finiteNonNegative(network.transmittedBytesPerSecond, "network.transmittedBytesPerSecond"),
       windowMs: nonNegativeInteger(network.windowMs, "network.windowMs"),
+      // Absent in older payloads: tolerated as unknown.
+      state: nullable(network.state ?? null, (state) => oneOf(["connected", "offline"] as const, state, "network.state")),
+      interface: nullable(network.interface ?? null, (name) => {
+        if (typeof name !== "string" || name.length === 0 || name.length > 64) {
+          throw new ContractError("network.interface");
+        }
+        return name;
+      }),
     })),
     disk: reading(fields.disk, "disk", (disk) => ({
       readBytesPerSecond: finiteNonNegative(disk.readBytesPerSecond, "disk.readBytesPerSecond"),

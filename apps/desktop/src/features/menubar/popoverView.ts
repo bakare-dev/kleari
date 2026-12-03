@@ -1,47 +1,61 @@
 import type { QuarantineList, ReviewList } from "../../contracts/cleanup";
 import type { Issue } from "../../contracts/issues";
+import type { SystemMetrics } from "../../contracts/systemMetrics";
 import type { StorageOverview } from "../../contracts/storageAnalysis";
-import type { SystemActivity, SystemDetails } from "../../contracts/systemPage";
-import type { PopoverAlert, PopoverGauge, PopoverLink, PopoverNetwork, PopoverSummary } from "../../v2/screens/popover/MenuBarPopover";
+import type { MemoryPressure, SystemActivity, SystemDetails } from "../../contracts/systemPage";
+import type { PopoverGauge, PopoverInsight, PopoverHogs, PopoverLink, PopoverMaintenance, PopoverNetwork } from "../../v2/screens/popover/MenuBarPopover";
+import type { Tone } from "../../v2/ui/components";
 import { formatGb, plural, sum } from "../../v2/ui/format";
 import { findingView, when } from "../cleanup/cleanupView";
-import { metrics, value } from "../dashboard/dashboardView";
+import { value } from "../dashboard/dashboardView";
 import { issueLook, issueText, sortedIssues } from "../issues/issueView";
+import { formatBytes, formatQuantity } from "../overview/format";
 import { formatRate, formatUptime, type Loadable } from "../system/systemView";
+import { recommendations, type Recommendation, type RecommendationId } from "./popoverRecommendations";
+import { batteryCard, insightAction, insightEvidence, insightExplanation, overallStatus, type OverallStatus } from "./popoverStatus";
 
 const GB = 1_000_000_000;
 
 export interface PopoverData {
+  status: OverallStatus;
   gauges: PopoverGauge[];
   network: PopoverNetwork;
-  alerts: PopoverAlert[];
+  hogs: PopoverHogs;
+  insights: PopoverInsight[];
   /** When the Mac last started, how long it has been up and when it last woke. */
   startup: string | null;
-  summary: PopoverSummary;
+  maintenance: PopoverMaintenance;
   links: PopoverLink[];
 }
 
-function summary(state: Loadable<ReviewList>, nowMs: number): PopoverSummary {
+function eligibleFindings(review: ReviewList, nowMs: number) {
+  return review.findings.map((finding) => findingView(finding, nowMs)).filter((finding) => finding.eligibility === "eligible");
+}
+
+function maintenance(state: Loadable<ReviewList>, nowMs: number): PopoverMaintenance {
   const review = value(state);
   if (review === null) {
-    const sub = state.status === "error" ? "Couldn’t read the last scan" : "Reading the last scan…";
-    return { title: "Cleanup", sub, tone: "blue", icon: "search", review: null };
+    return { lastScan: state.status === "error" ? "Couldn’t read the last scan" : "Reading the last scan…", findings: null, reclaimable: null, canReview: false };
   }
   if (review.scan === null) {
-    return { title: "No scan yet", sub: "Scans only read. Nothing moves until you approve it.", tone: "blue", icon: "search", review: null };
+    return { lastScan: "No scan yet", findings: null, reclaimable: null, canReview: false };
   }
-  const eligible = review.findings.map((finding) => findingView(finding, nowMs)).filter((finding) => finding.eligibility === "eligible");
-  const scanned = `Last scan ${when(review.scan.startedAtMs, nowMs)}${review.scan.cancelled ? " · stopped early" : ""}`;
+  const eligible = eligibleFindings(review, nowMs);
+  const lastScan = `Last scan ${when(review.scan.startedAtMs, nowMs).replace(/^[A-Z]/, (letter) => letter.toLowerCase())}${review.scan.cancelled ? " · stopped early" : ""}${isStale(state) ? " · not updated" : ""}`;
   return eligible.length === 0
-    ? { title: "Nothing to reclaim", sub: scanned, tone: "green", icon: "check", review: null }
-    : { title: `${formatGb(sum(eligible, (finding) => finding.gb))} ready to review`, sub: scanned, tone: "blue", icon: "search", review: `Review ${plural(eligible.length, "item")}` };
+    ? { lastScan, findings: "Nothing ready to review", reclaimable: null, canReview: false }
+    : { lastScan, findings: `${plural(eligible.length, "item")} ready to review`, reclaimable: `Up to ${formatGb(sum(eligible, (finding) => finding.gb))}, estimated`, canReview: true };
 }
 
 const pending = (state: Loadable<unknown>) => (state.status === "error" ? "Couldn’t read" : "Reading…");
 
 /** Says so when `item` shows an earlier reading because the latest one failed. */
 function marked<T extends { sub: string }>(state: Loadable<unknown>, item: T): T {
-  return state.status === "error" && state.last !== null ? { ...item, sub: `${item.sub} · not updated` } : item;
+  return isStale(state) ? { ...item, sub: `${item.sub} · not updated` } : item;
+}
+
+function isStale(state: Loadable<unknown>): boolean {
+  return state.status === "error" && state.last !== null;
 }
 
 function quarantineLink(state: Loadable<QuarantineList>): PopoverLink {
@@ -88,57 +102,214 @@ export function cooling(activity: SystemActivity | null): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-/** Download and upload now, from the live readings (sampled every second while open). */
+/**
+ * Download and upload now, from the live readings (sampled every two seconds while open),
+ * with whether the Mac is connected and the interface's BSD name. Offline shows no rates.
+ */
 function networkRates(state: Loadable<SystemActivity>): PopoverNetwork {
   const reading = value(state)?.network;
   if (reading?.status !== "available") {
-    return { down: "—", up: "—", note: reading?.status === "unavailable" && reading.reason !== "warmingUp" ? "Not reported" : "Measuring…" };
+    return { down: "—", up: "—", note: reading?.status === "unavailable" && reading.reason !== "warmingUp" ? "Not reported" : "Measuring…", state: null, interface: null, offline: false };
   }
-  return { down: formatRate(reading.value.receivedBytesPerSecond), up: formatRate(reading.value.transmittedBytesPerSecond), note: null };
+  const { state: connection, interface: name, receivedBytesPerSecond, transmittedBytesPerSecond } = reading.value;
+  if (connection === "offline") {
+    return { down: "—", up: "—", note: null, state: "Offline", interface: name, offline: true };
+  }
+  return {
+    down: formatRate(receivedBytesPerSecond),
+    up: formatRate(transmittedBytesPerSecond),
+    note: null,
+    state: connection === "connected" ? "Connected" : null,
+    interface: name,
+    offline: false,
+  };
 }
 
-function alerts(state: Loadable<Issue[]>): PopoverAlert[] {
+const pressureLook: Record<MemoryPressure, { text: string; tone: Tone }> = {
+  normal: { text: "Normal", tone: "green" },
+  warning: { text: "Elevated", tone: "orange" },
+  critical: { text: "High", tone: "red" },
+};
+
+const percentOf = (used: number, total: number) => (total > 0 ? Math.round((used / total) * 100) : 0);
+const memoryText = (bytes: number) => formatQuantity(formatBytes(bytes, "memory"));
+const storageText = (bytes: number) => formatQuantity(formatBytes(bytes, "storage"));
+
+/** The four System Overview cards. A stale reading gets a "Not updated" line. */
+function gauges(input: { activity: Loadable<SystemActivity>; details: Loadable<SystemDetails>; overview: Loadable<StorageOverview> }): PopoverGauge[] {
+  const activity = value(input.activity);
+  const volume = value(input.overview)?.volume;
+  const disk = volume?.status === "available" ? volume.value : null;
+  const memory = activity?.memory.status === "available" ? activity.memory.value : null;
+  const pressure = activity?.memoryPressure.status === "available" ? activity.memoryPressure.value : null;
+  const swap = activity?.swap.status === "available" ? activity.swap.value : null;
+  const cpu = activity?.cpu.status === "available" ? Math.round(activity.cpu.value.usagePercent) : null;
+  const details = value(input.details);
+  const battery = batteryCard(activity?.battery ?? null, details?.batteryHealth ?? null);
+  const staleLine = (state: Loadable<unknown>) => (isStale(state) ? ["Not updated"] : []);
+  const pressureReading = activity?.memoryPressure;
+  const pressureNote = pressureReading?.status === "unavailable" && pressureReading.reason !== "warmingUp" ? "Not reported" : "Measuring…";
+  return [
+    {
+      label: "Storage",
+      tone: "blue",
+      icon: "disk",
+      route: "storage",
+      value: disk ? storageText(disk.usedBytes) : "—",
+      lines: disk
+        ? [`of ${storageText(disk.totalBytes)} · ${percentOf(disk.usedBytes, disk.totalBytes)}% used`, `${storageText(disk.availableBytes)} available`, ...staleLine(input.overview)]
+        : [input.overview.status === "error" ? "Couldn’t read" : "Reading the startup disk…"],
+      percent: disk ? percentOf(disk.usedBytes, disk.totalBytes) : null,
+    },
+    {
+      label: "Memory pressure",
+      tone: pressure ? pressureLook[pressure].tone : "green",
+      icon: "chip",
+      route: "system",
+      value: pressure ? pressureLook[pressure].text : pressureNote,
+      lines: memory
+        ? [`${memoryText(memory.usedBytes)} of ${memoryText(memory.totalBytes)} in use`, ...(swap ? [`Swap ${memoryText(swap.usedBytes)} used`] : []), ...staleLine(input.activity)]
+        : ["Waiting for a reading"],
+      percent: memory ? percentOf(memory.usedBytes, memory.totalBytes) : null,
+    },
+    {
+      label: "CPU",
+      tone: "indigo",
+      icon: "pulse",
+      route: "system",
+      value: cpu === null ? "—" : `${cpu}%`,
+      lines: cpu === null ? ["Measuring…"] : ["Utilisation", ...(cooling(activity) ? [cooling(activity) as string] : []), ...staleLine(input.activity)],
+      percent: cpu,
+    },
+    { label: "Battery", tone: "orange", icon: "battery", route: "battery", ...battery, lines: [...battery.lines, ...(battery.percent === null ? [] : staleLine(input.activity))] },
+  ];
+}
+
+/** The Mac's battery kinds open the Battery section, fast drain opens Processes (what is busy); the rest go where the Dashboard sends them. */
+function insightRoute(issue: Issue) {
+  if (issue.kind === "batteryDrain") {
+    return "processes" as const;
+  }
+  return issue.kind.startsWith("battery") ? ("battery" as const) : issueLook[issue.kind].route;
+}
+
+function issueInsights(state: Loadable<Issue[]>): PopoverInsight[] {
   return sortedIssues(value(state) ?? []).map((issue) => {
     const look = issueLook[issue.kind];
-    const { title, sub } = issueText(issue);
-    return { key: `${issue.kind}-${issue.subject ?? ""}`, title, sub, warning: issue.severity === "warning", route: look.route, tone: look.tone, icon: look.icon };
+    return {
+      key: `${issue.kind}-${issue.subject ?? ""}`,
+      title: issueText(issue).title,
+      explanation: insightExplanation(issue.kind),
+      evidence: insightEvidence(issue),
+      action: insightAction(issue.kind),
+      warning: issue.severity === "warning",
+      route: insightRoute(issue),
+      tone: look.tone,
+      icon: look.icon,
+    };
   });
 }
 
+const recommendationLook: Record<RecommendationId, { tone: Tone; icon: PopoverInsight["icon"] }> = {
+  memory: { tone: "orange", icon: "chip" },
+  cpu: { tone: "indigo", icon: "pulse" },
+  review: { tone: "green", icon: "eye" },
+};
+
+function recommendationInsight(entry: Recommendation): PopoverInsight {
+  return {
+    key: `recommendation-${entry.id}`,
+    title: entry.title,
+    explanation: entry.why,
+    evidence: entry.evidence,
+    action: entry.action,
+    warning: false,
+    route: entry.route,
+    ...recommendationLook[entry.id],
+  };
+}
+
+/** What needs attention, then what Kleari suggests; a suggestion an issue already shows is dropped. */
+function insights(input: {
+  issues: Loadable<Issue[]>;
+  activity: Loadable<SystemActivity>;
+  metrics: Loadable<SystemMetrics>;
+  overview: Loadable<StorageOverview>;
+  review: Loadable<ReviewList>;
+  nowMs: number;
+}): PopoverInsight[] {
+  const activity = value(input.activity);
+  const summary = value(input.metrics)?.processes;
+  const review = value(input.review);
+  const suggested = recommendations({
+    issues: value(input.issues) ?? [],
+    pressure: activity?.memoryPressure.status === "available" ? activity.memoryPressure.value : null,
+    processes: summary?.status === "available" ? summary.value : null,
+    readyToReview: review === null ? 0 : eligibleFindings(review, input.nowMs).length,
+  });
+  return [...issueInsights(input.issues), ...suggested.map(recommendationInsight)];
+}
+
+/** Resource Hogs: the top processes by CPU and by memory, named as macOS gives them. */
+function hogs(state: Loadable<SystemMetrics>): PopoverHogs {
+  const metrics = value(state);
+  const processes = metrics?.processes;
+  if (processes === undefined || processes.status !== "available") {
+    const note =
+      processes?.status === "unavailable" && processes.reason !== "warmingUp"
+        ? "macOS isn’t reporting processes right now."
+        : state.status === "error"
+          ? "Couldn’t read processes."
+          : "Measuring… the first list appears after a second reading.";
+    return { cpu: [], memory: [], note };
+  }
+  const list = processes.value;
+  const notes = [
+    list.cpuWindowMs === null ? "Measuring CPU… ranking needs a second reading." : null,
+    list.unreadableCount > 0 ? `${plural(list.unreadableCount, "process", "processes")} macOS withholds aren’t ranked, so the list may be incomplete.` : null,
+    isStale(state) ? "Not updated" : null,
+  ].filter((note): note is string => note !== null);
+  return {
+    cpu: list.topByCpu.map((process) => ({ key: process.pid, name: process.name, value: process.cpuPercent === null ? "—" : `${Math.round(process.cpuPercent)}%` })),
+    memory: list.topByMemory.map((process) => ({ key: process.pid, name: process.name, value: memoryText(process.memoryBytes) })),
+    note: notes.length > 0 ? notes.join(" ") : null,
+  };
+}
+
 /**
- * The popover from what Kleari reads when it opens: the same live readings as the
- * Dashboard with network rates, what needs attention, the last Cleanup scan and what
- * quarantine holds.
+ * The popover from what Kleari reads while it is open: live readings, the process
+ * summary, what needs attention, the last Cleanup scan and what quarantine holds. It never
+ * scans; Quick Scan starts one only when clicked.
  */
 export function buildPopover(input: {
   activity: Loadable<SystemActivity>;
+  metrics: Loadable<SystemMetrics>;
   details: Loadable<SystemDetails>;
   overview: Loadable<StorageOverview>;
   review: Loadable<ReviewList>;
   quarantine: Loadable<QuarantineList>;
   issues: Loadable<Issue[]>;
+  /** Shown from the last opening, not yet read again. */
+  activityIsOld?: boolean;
+  issuesIsOld?: boolean;
   nowMs: number;
 }): PopoverData {
   const activity = value(input.activity);
-  const cpu = activity?.cpu.status === "available" ? Math.round(activity.cpu.value.usagePercent) : null;
-  // The Dashboard draws CPU as a chart; the popover has room for a meter only.
-  const gauges = metrics(activity, [], value(input.details), value(input.overview)).map((metric): PopoverGauge => {
-    const storage = metric.label === "Storage";
-    return marked<PopoverGauge>(storage ? input.overview : input.activity, {
-      label: metric.label,
-      value: metric.value,
-      sub: metric.label === "CPU" ? (cooling(activity) ?? metric.sub) : metric.sub,
-      percent: metric.label === "CPU" ? cpu : (metric.percent ?? null),
-      route: storage ? "storage" : "system",
-      tone: metric.tone,
-      icon: metric.icon,
-    });
-  });
+  const known = value(input.issues) ?? [];
   return {
-    gauges,
+    status: overallStatus({
+      activityReady: input.activity.status === "ready",
+      issuesReady: input.issues.status === "ready",
+      pressure: activity?.memoryPressure.status === "available" ? activity.memoryPressure.value : null,
+      issues: known,
+      activityIsOld: input.activityIsOld,
+      issuesIsOld: input.issuesIsOld,
+    }),
+    gauges: gauges(input),
     network: networkRates(input.activity),
-    alerts: alerts(input.issues),
-    summary: marked(input.review, summary(input.review, input.nowMs)),
+    hogs: hogs(input.metrics),
+    insights: insights(input),
+    maintenance: maintenance(input.review, input.nowMs),
     links: [marked(input.quarantine, quarantineLink(input.quarantine))],
     startup: startupText(input.details, input.nowMs),
   };

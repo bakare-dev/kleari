@@ -28,9 +28,11 @@ import type {
   ScanResultLine,
   ScopeFolder,
 } from "../../v2/screens/cleanup/types";
+import { movedText, originLabel } from "./recoveryText";
 import type { QuarantineBatch, QuarantineItem } from "../../v2/screens/quarantine/types";
 import { formatGb, plural } from "../../v2/ui/format";
 import { ago, cacheMeta } from "../developer/developerView";
+import { savedDataWarning } from "../developer/entryRules";
 
 const GB = 1_000_000_000;
 const DAY_MS = 86_400_000;
@@ -218,7 +220,7 @@ export function modeDefinitions(input: {
       }),
       results: finished ? resultLines(findings, finished) : [],
       doneDetail: finished
-        ? `${plural(findings.length, "item")}, ${formatGb(toGb(total))}. ${eligible.length} ${eligible.length === 1 ? "is" : "are"} eligible for quarantine. Nothing was changed.`
+        ? `${plural(findings.length, "item")}, ${formatGb(toGb(total))}. ${eligible.length} ${eligible.length === 1 ? "is" : "are"} eligible for quarantine (sizes estimated, counted once per folder). Nothing was changed.`
         : "",
     };
   };
@@ -266,6 +268,7 @@ export const whyNotText: Record<WhyNot, string> = {
   activeProject: "Something in this project is open in an app (an editor, a terminal or a dev server), so Kleari leaves its build folders alone until it’s closed.",
   appleCache: "macOS and Apple’s apps use this while running. Kleari leaves it alone.",
   manageInXcode: "Remove simulators and runtimes in Xcode (Window › Devices and Simulators, or Settings › Components) so Xcode stays consistent.",
+  manageInAndroidStudio: "Manage emulators and SDK components in Android Studio (Device Manager, SDK Manager) so it stays consistent.",
   userFile: "Large and old files are listed for you to look at in Finder. Kleari won’t move them.",
   openInApp: "Something in it is open in an app, so Kleari leaves it until it’s closed.",
   otherVolume: "It’s on another disk than Kleari’s quarantine folder, and Kleari only moves items within one disk.",
@@ -505,7 +508,7 @@ export function reviewSubtitle(review: ReviewList | null, nowMs: number): string
   }
   const eligible = review.findings.filter((finding) => finding.eligibility === "eligible");
   const scan = review.scan ? `From the ${review.scan.mode === "dev" ? "developer" : review.scan.mode} scan, ${when(review.scan.startedAtMs, nowMs).toLowerCase()}${review.scan.cancelled ? " (stopped early)" : ""}` : "Items you sent";
-  return `${scan} · ${plural(review.findings.length, "item")}, ${plural(eligible.length, "eligible")}. Risk and eligibility are shown separately.`;
+  return `${scan} · ${plural(review.findings.length, "item")}, ${eligible.length.toLocaleString("en-US")} eligible. Risk and eligibility are shown separately.`;
 }
 
 export function lastScanSummary(review: ReviewList | null, nowMs: number): LastScanSummary | null {
@@ -521,7 +524,7 @@ export function lastScanSummary(review: ReviewList | null, nowMs: number): LastS
     .slice(0, 4);
   return {
     title: `${review.scan ? "Last scan found" : "Review holds"} ${formatGb(toGb(total))} in ${plural(review.findings.length, "item")}`,
-    sub: `${review.scan ? `${when(review.scan.startedAtMs, nowMs)} · ` : ""}${formatGb(toGb(eligibleBytes))} is eligible for quarantine. Risk and eligibility are shown separately.`,
+    sub: `${review.scan ? `${when(review.scan.startedAtMs, nowMs)} · ` : ""}${formatGb(toGb(eligibleBytes))} is eligible for quarantine (estimated, counted once per folder). Risk and eligibility are shown separately.`,
     totalGb: toGb(total),
     categories: groups.map(({ category, findings }) => {
       const eligible = findings.filter((finding) => finding.eligibility === "eligible").length;
@@ -543,9 +546,12 @@ export function lastScanSummary(review: ReviewList | null, nowMs: number): LastS
 }
 
 /** What moving these categories means afterwards. */
-export function consequences(categories: readonly FindingCategory[]): string {
-  const parts: string[] = [];
-  const has = (category: FindingCategory) => categories.includes(category);
+export function consequences(items: readonly { category: FindingCategory; tool: string | null }[]): string {
+  const lost = savedDataWarning(items);
+  const parts: string[] = lost === null ? [] : [lost];
+  // Emulators are listed with the package caches, but nothing downloads them again.
+  const rebuilt = items.filter((item) => savedDataWarning([item]) === null);
+  const has = (category: FindingCategory) => rebuilt.some((item) => item.category === category);
   if (has("xcode")) {
     parts.push("Xcode rebuilds its data on your next build");
   }
@@ -574,13 +580,6 @@ export function consequences(categories: readonly FindingCategory[]): string {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : "Restore any item from Quarantine if you need it back";
 }
 
-const originText: Record<QuarantineBatchView["origin"], string> = {
-  standard: "From your standard scan",
-  deep: "From your deep scan",
-  dev: "From your developer scan",
-  sent: "Sent from Storage or Developer",
-};
-
 function quarantineItem(item: QuarantineItemView): QuarantineItem {
   const meta = categoryMeta[item.category];
   return { id: item.id, name: item.name, from: item.from, gb: toGb(item.bytes), tone: meta.tone, icon: meta.icon, status: item.status, conflict: item.status === "conflict" || undefined, chooseFolder: item.chooseFolder || undefined, neededFolder: item.neededFolder };
@@ -591,7 +590,8 @@ export function quarantineBatches(batches: readonly QuarantineBatchView[], nowMs
   return batches.map((batch) => ({
     id: batch.id,
     title: when(batch.createdMs, nowMs),
-    sub: `${originText[batch.origin]} · ${plural(batch.items.length, "item")}`,
+    moved: movedText(batch.createdMs, nowMs),
+    sub: `${originLabel(batch.origin)} · ${plural(batch.items.length, "item")}`,
     isNew: nowMs - batch.createdMs < 10 * 60_000 || undefined,
     items: batch.items.map(quarantineItem),
   }));

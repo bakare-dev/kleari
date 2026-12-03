@@ -27,8 +27,8 @@ use crate::developer::open_absolute;
 use crate::storage::fsdir::{DirHandle, FileStat};
 
 pub use service::{
-    delete_items, list, reconcile, restore_items, DeleteProgress, DeleteSummary, QuarantineList,
-    QuarantineState, RestoreResult, Scope,
+    delete_items, list, reconcile, restore_items, DeleteProgress, DeleteSummary, OperationGuard,
+    QuarantineList, QuarantineState, RestoreResult, Scope,
 };
 
 /// Name of the quarantine folder inside the app's data folder.

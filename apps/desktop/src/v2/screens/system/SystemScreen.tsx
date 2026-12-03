@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { IconName } from "../../ui/icons";
 import {
   Button,
@@ -17,7 +17,8 @@ import {
   type Status,
   type Tone,
 } from "../../ui/components";
-import { headingIdFor } from "../../shell/routes";
+import { detailFromHash, headingIdFor, hrefFor } from "../../shell/routes";
+import { systemTargetFromDetail, type SystemTarget } from "./systemTarget";
 import { Glyph, StatusMark } from "../../ui/icons";
 import "./system.css";
 
@@ -37,6 +38,8 @@ export interface GaugeView {
   pill: string;
   status: Status;
   aria: string;
+  /** What the reading's level means and what a person can do; absent without a reading. */
+  explanation?: string;
 }
 
 export interface ChartSeriesView {
@@ -128,6 +131,31 @@ export function SystemScreen({ view, paused, onTogglePause, onOpenSettings }: Sy
   const [tab, setTab] = useState<ChartTab>("cpu");
   const [allItemsOpen, setAllItemsOpen] = useState(false);
   const toast = useToast();
+  // `#system/battery` and `#system/network` (from the menu bar) bring that section into view.
+  const [target, setTarget] = useState<SystemTarget | null>(() => systemTargetFromDetail(detailFromHash(window.location.hash)));
+  useEffect(() => {
+    const onHash = () => setTarget(systemTargetFromDetail(detailFromHash(window.location.hash)));
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    if (!target) {
+      return;
+    }
+    if (target === "network") {
+      setTab("network");
+    }
+    const heading = document.getElementById(target === "network" ? "sys-chart" : "sys-battery");
+    if (!heading) {
+      return;
+    }
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    heading.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
+    heading.focus({ preventScroll: true });
+    // Used up: the hash goes back to `#system`, so the menu bar opening it again applies afresh.
+    window.history.replaceState(null, "", hrefFor("system"));
+    setTarget(null);
+  }, [target, view.gauges.length]);
   const chart = view.charts[tab];
   const sampleCount = Math.max(0, ...chart.series.map((entry) => entry.values.filter((value) => value !== null).length));
   const shown = view.startup.rows.slice(0, 5);
@@ -168,7 +196,7 @@ export function SystemScreen({ view, paused, onTogglePause, onOpenSettings }: Sy
           {view.gauges.map((gauge) => (
             <div key={gauge.label} className="v2-card sys-gauge">
               <div className="sys-gauge-head">
-                <span className="sys-gauge-label">{gauge.label}</span>
+                <span className="sys-gauge-label" id={gauge.label === "Battery" ? "sys-battery" : undefined} tabIndex={gauge.label === "Battery" ? -1 : undefined}>{gauge.label}</span>
                 <Pill status={gauge.status} className="sys-gauge-pill">{gauge.pill}</Pill>
               </div>
               <div className="sys-gauge-body">
@@ -178,6 +206,7 @@ export function SystemScreen({ view, paused, onTogglePause, onOpenSettings }: Sy
                   <span className="sys-gauge-sub">{gauge.sub}</span>
                 </span>
               </div>
+              {gauge.explanation && <span className="sys-gauge-sub">{gauge.explanation}</span>}
             </div>
           ))}
         </section>
@@ -185,7 +214,7 @@ export function SystemScreen({ view, paused, onTogglePause, onOpenSettings }: Sy
         <div className="sys-pair">
           <section aria-labelledby="sys-chart" className="v2-card sys-chart">
             <div className="sys-chart-head">
-              <h2 id="sys-chart" className="v2-card-title-sm">{view.span ? `Activity · last ${view.span}` : "Activity"}</h2>
+              <h2 id="sys-chart" tabIndex={-1} className="v2-card-title-sm">{view.span ? `Activity · last ${view.span}` : "Activity"}</h2>
               <Segmented
                 label="Chart"
                 value={tab}

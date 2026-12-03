@@ -6,6 +6,52 @@ All notable user-facing changes to Kleari are documented here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- **A more useful menu-bar popover.** An overall status (Good, Attention or Critical, judged only from real conditions), storage with space available, memory pressure and swap, a network row, the five busiest apps by CPU and by memory, insights that say why they appear and what to do, a cleanup summary with an explicit Quick Scan and Review cleanup, and quick actions for Large Files, Developer Cleanup, Recovery and the keyboard lock. Each card opens its own screen, including new Battery, Network and Large Files destinations.
+- **Storage Watch limits you can change** (Settings › Notifications): alert when free space drops below 20 GB (attention) or 10 GB (critical) by default; set your own.
+
+- **Battery details, network state and recommendations in the popover.** Battery condition and cycle count (only when macOS reports them), power source and time estimates; the network row shows whether you are connected and on which interface; up to three recommendations, each with the measurement behind it.
+- **Choose your menu-bar quick actions** (Settings › Notifications): up to six of Large Files, Developer Cleanup, Recovery, Keyboard Lock, Quick Scan, Cleanup, Storage and Open Kleari.
+
+- **Make the menu bar yours** (Settings › Notifications): choose which of Storage, Memory, CPU and Battery show and in what order, reorder quick actions with Move up and Move down, pick a relaxed refresh (every 5 s, lighter on battery and CPU) and switch on a compact menu bar. Readings still run only while the popover is open.
+
+- **Guided first run** now lists Full Disk Access, Accessibility, Notifications and Open at login, says what each is for and which features need it, shows whether it is granted, and links straight to the right System Settings pane. Everything stays optional.
+- **Storage:** a plain explanation of what macOS calls System Data, Measured and Estimate labels on each figure, a note on what was skipped, elapsed time while a scan runs, and a treemap view of the current folder.
+- **Recovery:** each quarantine batch shows when it was moved and which scan it came from, the free space on this Mac, and what the retention rules are (Kleari never empties quarantine on its own).
+
+- **Apps:** what an app keeps in your Library is grouped as preferences, caches, app data and other, and the uninstall confirmation lists those groups before anything moves. Each app shows how long ago it last changed; Kleari does not check vendors for updates.
+- **Files:** Show in Finder on Large & Old and Duplicates, a Location filter, badges for installers, disk images and archives, a note that age alone is not a reason to remove a file, and a plain explanation of how duplicates are matched.
+- **Smart Scan:** shows what changed since the previous scan of the same kind (an estimate, not space freed).
+- **Similar photos:** choose which photo to keep, and show any of them in Finder.
+- **Permissions** in Settings shows the same permission list as the first-run guide, with links to the macOS controls. The System page explains what memory pressure and thermal state mean.
+- **Developer:** adds the Poetry and Cargo git caches, shows the size of Android emulators and the Android SDK, detects Go projects, flags unusually large dependency folders, notes projects with no recent commits, and explains how Kleari decides. Detection rules are in `docs/developer-rules.md`.
+
+### Changed
+
+- The menu-bar popover is wider and split into Overview, Activity and Actions tabs, so it is much shorter.
+- The menu-bar popover now opens on whichever desktop you click its icon. It doesn't yet open over full-screen apps.
+- **Developer:** when Kleari doesn't find Android Studio, you can remove the Android SDK and emulators after checking them; removing emulators takes their saved data.
+- A Cleanup scan, yours or a scheduled one, and a move, restore or delete no longer run at the same time; Kleari asks you to wait for the one already running.
+- **Smart Scan.** The Cleanup page's guided scan is now called Smart Scan. Findings show how confident Kleari is about what each item is, and a folder and the files inside it are counted once, not twice.
+- Opening the menu-bar popover no longer measures the Trash or looks through your apps; it reads only what it shows. Readings shared between the popover and the windows are sampled once, not repeatedly.
+- **New look: the Kleari K.** A new app icon, a one-colour menu-bar icon that follows light and dark menu bars, and the K beside the Kleari name in the sidebar, setup and menu-bar popover. The tagline is now "Your Mac. Understood. Optimised."
+
+### Fixed
+
+- **Uninstall:** Settings › Uninstall no longer leaves the keyboard and clicks frozen. It now
+  first stops the keyboard lock, shortcut recording and the Mouse event tap, and stops
+  without changing anything if it can't.
+- **Mouse:** after macOS times out the Mouse event tap, Kleari no longer re-arms it forever;
+  it stays off so your input keeps working.
+- **Uninstall:** Kleari's icon no longer stays in the Dock; if it's there, it is removed and
+  the Dock restarts for a moment.
+- **Keyboard lock and shortcut recording:** they no longer switch themselves straight back on
+  when macOS turns them off; after repeated timeouts they end.
+- **Stuck input:** if the code holding your keyboard or mouse stops responding for about five
+  seconds, Kleari quits itself so macOS gets them back. System shortcuts turned off for the
+  keyboard lock or a recording come back when you next open Kleari.
+
 ## [1.0.0] - 2026-11-18
 
 ### Changed
