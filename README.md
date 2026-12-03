@@ -13,6 +13,23 @@ is used only for checking and downloading updates.
 > first. macOS warns you the first time you open it; the guide shows how to allow it (choose
 > **Done**, never **Move to Trash**, then **Open Anyway** in System Settings).
 
+## What it looks like
+
+<p align="center"><img src="docs/screenshots/dashboard.jpg" alt="Dashboard: storage, memory, CPU and battery, what needs attention and quick actions" width="800"></p>
+
+<p align="center"><img src="docs/screenshots/cleanup.jpg" alt="Cleanup results: each finding with its size, risk and whether it can move" width="800"></p>
+
+**In the menu bar:**
+
+<p align="center">
+  <img src="docs/screenshots/menubar-overview.jpg" alt="Menu bar, Overview: storage, memory, CPU, battery and network" width="260">
+  <img src="docs/screenshots/menubar-activity.jpg" alt="Menu bar, Activity: what uses the most CPU, and insights" width="260">
+  <img src="docs/screenshots/menubar-actions.jpg" alt="Menu bar, Actions: quick scan, large files, recovery and keyboard lock" width="260">
+</p>
+
+[More screenshots](docs/screenshots.md). They show Kleari's own interface filled with made-up
+sample data, rendered in a browser, so window frames and glass effects differ on a Mac.
+
 ## What it does
 
 - **Dashboard:** storage, memory, CPU and battery at a glance, your last scan and what
