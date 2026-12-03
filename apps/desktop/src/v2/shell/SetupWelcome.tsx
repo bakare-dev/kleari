@@ -1,21 +1,43 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Settings } from "../../features/settings/useSettings";
+import type { MouseAccess } from "../../contracts/mouse";
+import { getMouse } from "../../lib/mouseIpc";
+import { requestNotifications } from "../../lib/settingsIpc";
 import { openSystemSettings } from "../../lib/systemPageIpc";
+import { OPEN_SETTINGS_FAILED, permissionRows, type PermissionId, type PermissionRow, type PermissionState } from "../../features/setup/permissionRows";
 import { AccessSteps } from "../ui/AccessSteps";
-import { Button, IconTile, Modal, Pill, Switch } from "../ui/components";
+import { Button, IconTile, Modal, Pill, Switch, type Tone } from "../ui/components";
 import { KMark } from "./brand";
 import { DISCLAIMER_VERSION } from "../../features/legal/legal";
 
+const tiles: Record<PermissionId, { tone: Tone; icon: "lock" | "power" | "dashboard" }> = {
+  fullDiskAccess: { tone: "blue", icon: "lock" },
+  accessibility: { tone: "orange", icon: "lock" },
+  notifications: { tone: "violet", icon: "dashboard" },
+  loginItems: { tone: "green", icon: "power" },
+};
+
+const stateLabel: Record<PermissionState, { text: string; status: "ok" | "muted" | "warn" }> = {
+  granted: { text: "Granted", status: "ok" },
+  notGranted: { text: "Not granted", status: "warn" },
+  notAsked: { text: "Not asked", status: "muted" },
+  unavailable: { text: "Unavailable", status: "muted" },
+};
+
 /**
- * The first-launch setup: Full Disk Access (with the steps to turn it on), Open at login and
- * Show in the menu bar. Shown once; every choice can be changed later in Settings.
+ * The first-launch guide: what each macOS permission is for, which Kleari features need it, its
+ * state read now (and again when the window regains focus), and a button to the right pane of
+ * System Settings. Everything is optional, nothing is requested until you press its button, and
+ * every choice can be changed later in Settings.
  */
 export function SetupWelcome({ settings }: { settings: Settings }) {
   const { state } = settings;
   const preferences = state?.preferences.preferences ?? null;
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [showSteps, setShowSteps] = useState(false);
+  const [failed, setFailed] = useState<PermissionId | null>(null);
+  const [guide, setGuide] = useState<PermissionId | null>(null);
+  const [accessibility, setAccessibility] = useState<MouseAccess | null>(null);
   const { refresh } = settings;
 
   useEffect(() => {
@@ -25,15 +47,27 @@ export function SetupWelcome({ settings }: { settings: Settings }) {
     }
   }, [preferences]);
 
-  // Back from System Settings: read Full Disk Access again.
+  const readAccessibility = useCallback(() => {
+    getMouse().then(
+      (status) => setAccessibility(status.access),
+      // Left unread: the row then says "Unavailable" instead of guessing.
+      () => setAccessibility(null),
+    );
+  }, []);
+
+  // While the guide is open, and back from System Settings: read every state again.
   useEffect(() => {
     if (!open) {
       return;
     }
-    const onFocus = () => refresh();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [open, refresh]);
+    const reread = () => {
+      refresh();
+      readAccessibility();
+    };
+    reread();
+    window.addEventListener("focus", reread);
+    return () => window.removeEventListener("focus", reread);
+  }, [open, refresh, readAccessibility]);
 
   if (!state || !preferences) {
     return null;
@@ -44,6 +78,30 @@ export function SetupWelcome({ settings }: { settings: Settings }) {
     void settings.save({ ...preferences, setupDone: true });
   };
 
+  const rows = permissionRows({
+    fullDiskAccess: state.fullDiskAccess,
+    accessibility,
+    notifications: state.notifications,
+    loginItem: state.loginItem,
+  });
+
+  const act = (row: PermissionRow) => {
+    const action = row.action;
+    if (!action) {
+      return;
+    }
+    setFailed(null);
+    if (action.kind === "openPane") {
+      void openSystemSettings(action.pane).then((opened) => setFailed(opened ? null : row.id));
+      return;
+    }
+    // Only on this button press: macOS shows its own prompt, then the state is read again.
+    requestNotifications().then(
+      () => refresh(),
+      () => setNote("Couldn’t ask macOS for notifications. You can allow them in System Settings › Notifications."),
+    );
+  };
+
   return (
     <Modal open={open} onClose={finish} labelledBy="setup-title">
       <div className="v2-dialog-body setup-body">
@@ -51,46 +109,57 @@ export function SetupWelcome({ settings }: { settings: Settings }) {
           <KMark size={44} />
           <div className="v2-row-text">
             <h2 id="setup-title" className="v2-dialog-title">Welcome to Kleari</h2>
-            <span className="v2-card-note">Three things that make Kleari work best. Each is optional and can be changed later in Settings.</span>
+            <span className="v2-card-note">Here is what Kleari can use and what each is for. Everything is optional: nothing is requested unless you press its button, and you can skip all of it. You can change any of this later in Settings.</span>
           </div>
         </div>
 
-        <section className="setup-step" aria-label="Full Disk Access">
-          <IconTile tone="blue" icon="lock" size={34} />
-          <div className="v2-row-text">
-            <strong className="v2-row-title">Full Disk Access</strong>
-            <span className="v2-card-note">Lets Kleari measure everything, including folders macOS protects. Kleari still only reads them, and nothing leaves your Mac.</span>
-            {state.fullDiskAccess ? null : showSteps ? (
-              <AccessSteps kind="fullDiskAccess" compact onOpen={() => void openSystemSettings("fullDiskAccess")} />
+        {rows.map((row) => (
+          <section key={row.id} className="setup-step" aria-label={row.title}>
+            <IconTile tone={tiles[row.id].tone} icon={tiles[row.id].icon} size={34} />
+            <div className="v2-row-text">
+              <strong className="v2-row-title">{row.title}</strong>
+              <span className="v2-card-note">{row.why}</span>
+              <span className="v2-card-note">Needed for: {row.features}.</span>
+              {row.action && (
+                <div className="setup-actions">
+                  <Button variant="soft" size="sm" onClick={() => act(row)}>
+                    {row.action.kind === "request" ? "Ask macOS" : "Open System Settings"}
+                  </Button>
+                  {row.action.kind === "openPane" && (row.id === "fullDiskAccess" || row.id === "accessibility") && (
+                    <Button variant="plain" size="sm" onClick={() => setGuide(guide === row.id ? null : row.id)}>
+                      {guide === row.id ? "Hide steps" : "Show me how"}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {failed === row.id && <span role="status" className="v2-card-note">{OPEN_SETTINGS_FAILED}</span>}
+              {guide === row.id && row.action?.kind === "openPane" && (row.id === "fullDiskAccess" || row.id === "accessibility") && (
+                <AccessSteps kind={row.id} compact />
+              )}
+            </div>
+            {row.id === "loginItems" ? (
+              <div className="setup-state">
+                <Pill status={stateLabel[row.state].status}>{stateLabel[row.state].text}</Pill>
+                <Switch
+                  label="Open at login"
+                  checked={state.loginItem === "enabled" || state.loginItem === "requiresApproval"}
+                  disabled={state.loginItem === "unavailable" || state.loginItem === "unsupported"}
+                  onChange={(on) => {
+                    void settings.openAtLogin(on).then(setNote);
+                  }}
+                />
+              </div>
             ) : (
-              <Button variant="soft" size="sm" onClick={() => setShowSteps(true)}>Show me how</Button>
+              <Pill status={stateLabel[row.state].status}>{stateLabel[row.state].text}</Pill>
             )}
-          </div>
-          {state.fullDiskAccess ? <Pill status="ok">On</Pill> : <Pill status="muted">Off</Pill>}
-        </section>
-
-        <section className="setup-step" aria-label="Open at login">
-          <IconTile tone="green" icon="power" size={34} />
-          <div className="v2-row-text">
-            <strong className="v2-row-title">Open at login</strong>
-            <span className="v2-card-note">Starts Kleari when you log in, so scheduled scans and alerts can run.</span>
-            {state.loginItem === "requiresApproval" && <AccessSteps kind="loginItems" compact onOpen={() => void openSystemSettings("loginItems")} />}
-          </div>
-          <Switch
-            label="Open at login"
-            checked={state.loginItem === "enabled" || state.loginItem === "requiresApproval"}
-            disabled={state.loginItem === "unavailable" || state.loginItem === "unsupported"}
-            onChange={(on) => {
-              void settings.openAtLogin(on).then(setNote);
-            }}
-          />
-        </section>
+          </section>
+        ))}
 
         <section className="setup-step" aria-label="Show in the menu bar">
-          <IconTile tone="violet" icon="dashboard" size={34} />
+          <IconTile tone="teal" icon="dashboard" size={34} />
           <div className="v2-row-text">
             <strong className="v2-row-title">Show in the menu bar</strong>
-            <span className="v2-card-note">Live readings and quick actions from the menu bar, and Kleari keeps running when its window is closed.</span>
+            <span className="v2-card-note">Live readings and quick actions from the menu bar, and Kleari keeps running when its window is closed. Not a macOS permission.</span>
           </div>
           <Switch
             label="Show in the menu bar"

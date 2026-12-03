@@ -1628,6 +1628,13 @@ input[type="checkbox"]:disabled {
   gap: 6px;
 }
 
+.setup-actions,
+.setup-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* The sidebar's ⓘ: the "use at your own risk" notice on hover or focus; a click opens About. */
 .v2-disclaimer-info {
   position: relative;

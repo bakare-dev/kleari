@@ -670,3 +670,121 @@ button.st-browse-name {
     display: none;
   }
 }
+
+/* Measured / Estimate / Not measured labels */
+.st-basis-text {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--mp-text-2);
+}
+
+.st-managed-row .v2-pill {
+  flex-shrink: 0;
+}
+
+/* The System Data explainer */
+.st-sysdata {
+  padding: 12px 16px;
+}
+
+.st-sysdata summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.st-sysdata summary:focus-visible {
+  outline: 2px solid var(--mp-link);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.st-sysdata-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--mp-text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.st-sysdata-body p {
+  margin: 0;
+}
+
+/* List | Treemap */
+.st-layout-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 4px;
+}
+
+.st-layout-basis {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.st-treemap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 100 / 60;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-treemap li {
+  position: absolute;
+  padding: 1px;
+}
+
+.st-tile {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 2px;
+  overflow: hidden;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: linear-gradient(135deg, var(--c1), color-mix(in srgb, var(--c2) 70%, black));
+  color: #fff;
+  font-size: 12px;
+  text-align: left;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.st-tile[aria-disabled="true"] {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.st-tile:not([aria-disabled="true"]):hover {
+  filter: brightness(1.1);
+}
+
+.st-tile:focus-visible {
+  outline: 2px solid var(--mp-text);
+  outline-offset: -3px;
+}
+
+.st-tile-name {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-tile-size {
+  font-weight: 600;
+  opacity: 0.92;
+}
+

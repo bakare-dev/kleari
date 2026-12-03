@@ -264,7 +264,7 @@ export interface QuarantineBatchView {
 }
 
 export type QuarantineList =
-  | { status: "available"; folder: string; batches: QuarantineBatchView[] }
+  | { status: "available"; folder: string; batches: QuarantineBatchView[]; /** Free bytes on the quarantine volume; `null` when unreadable. */ availableBytes: number | null }
   | { status: "unavailable"; reason: HistoryUnavailableReason; folder: string };
 
 const restoreOutcomes = ["restored", "conflict", "folderMissing", "missing", "needsAccess", "unconfirmed", "notAllowed", "needsFolder", "failed"] as const;
@@ -535,6 +535,7 @@ export function parseQuarantine(payload: unknown): QuarantineList {
   return {
     status,
     folder,
+    availableBytes: nullable(fields.availableBytes, (bytes) => nonNegativeInteger(bytes, "availableBytes")),
     batches: list(fields.batches, "batches", MAX_FINDINGS).map((entry, index) => {
       const batch = record(entry, `batches[${index}]`);
       return {

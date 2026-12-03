@@ -2226,3 +2226,134 @@ fn build_folders_in_added_folders_keep_the_home_folders_protections() {
         "/Users/someone/.ssh"
     ));
 }
+
+fn review_candidate(path: &str, bytes: u64) -> Candidate {
+    let path = PathBuf::from(path);
+    Candidate {
+        id: path.display().to_string(),
+        kind: Kind::LargeFile,
+        identity: crate::quarantine::Identity {
+            dev: 1,
+            ino: 1,
+            is_dir: false,
+        },
+        name: display_name_of(&path),
+        location: String::new(),
+        path,
+        bytes,
+        files: 1,
+        lower_bound: false,
+        modified_ms: None,
+        assessment: policy::assess(&Kind::LargeFile, &facts("x")),
+        facts: StoredFacts::default(),
+        source: Source::Scan,
+        project: None,
+    }
+}
+
+fn reviewed(candidates: Vec<Candidate>) -> Vec<(String, u64)> {
+    let state = CleanupState::default();
+    let info = ScanInfo {
+        mode: ScanMode::Deep,
+        started_at_ms: 0,
+        cancelled: false,
+    };
+    state.set_scan(info, candidates);
+    state
+        .review()
+        .findings
+        .into_iter()
+        .map(|finding| (finding.id, finding.bytes))
+        .collect()
+}
+
+#[test]
+fn a_finding_inside_another_findings_folder_is_not_counted_twice() {
+    let result = reviewed(vec![
+        review_candidate("/h/Library/Caches/App/big.bin", 500),
+        review_candidate("/h/Library/Caches/App", 900),
+        review_candidate("/h/Movies/a.mov", 100),
+    ]);
+    assert_eq!(
+        result,
+        vec![
+            ("/h/Library/Caches/App".to_owned(), 900),
+            ("/h/Movies/a.mov".to_owned(), 100),
+        ]
+    );
+}
+
+#[test]
+fn a_shared_string_prefix_is_not_nesting() {
+    let result = reviewed(vec![
+        review_candidate("/a/b", 10),
+        review_candidate("/a/b2", 20),
+    ]);
+    assert_eq!(
+        result,
+        vec![("/a/b2".to_owned(), 20), ("/a/b".to_owned(), 10)]
+    );
+}
+
+#[test]
+fn equal_paths_are_listed_once() {
+    let mut twin = review_candidate("/a/b", 10);
+    twin.id = "twin".to_owned();
+    let result = reviewed(vec![review_candidate("/a/b", 10), twin]);
+    assert_eq!(result, vec![("/a/b".to_owned(), 10)]);
+}
+
+#[test]
+fn findings_without_overlap_keep_their_order_by_size_then_name() {
+    let result = reviewed(vec![
+        review_candidate("/x/c", 5),
+        review_candidate("/x/a", 5),
+        review_candidate("/y/z", 50),
+    ]);
+    assert_eq!(
+        result,
+        vec![
+            ("/y/z".to_owned(), 50),
+            ("/x/a".to_owned(), 5),
+            ("/x/c".to_owned(), 5)
+        ]
+    );
+}
+
+#[test]
+fn moving_a_folder_also_removes_what_the_scan_listed_inside_it() {
+    let state = CleanupState::default();
+    let info = ScanInfo {
+        mode: ScanMode::Deep,
+        started_at_ms: 0,
+        cancelled: false,
+    };
+    state.set_scan(
+        info,
+        vec![
+            review_candidate("/h/Library/Caches/App", 900),
+            review_candidate("/h/Library/Caches/App/big.bin", 500),
+            review_candidate("/h/Movies/a.mov", 100),
+        ],
+    );
+    state.remove(&["/h/Library/Caches/App".to_owned()]);
+    let left: Vec<String> = state
+        .review()
+        .findings
+        .into_iter()
+        .map(|finding| finding.id)
+        .collect();
+    assert_eq!(left, vec!["/h/Movies/a.mov".to_owned()]);
+}
+
+#[test]
+fn a_scans_findings_are_counted_once_before_anything_is_made_from_them() {
+    let kept = super::without_nested_items(vec![
+        review_candidate("/h/Library/Caches/App/big.bin", 500),
+        review_candidate("/h/Library/Caches/App", 900),
+        review_candidate("/h/Movies/a.mov", 100),
+    ]);
+    let total: u64 = kept.iter().map(|item| item.bytes).sum();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(total, 1000);
+}

@@ -85,8 +85,11 @@ including at login if you turn that on.
 
 ## Permissions Kleari may ask for
 
-Nothing is granted by default, and Kleari works without any of these. It asks only when you
-use the feature.
+Kleari works without any of these, and every one is optional. The first-run guide lists each
+permission, explains what it is for and which features need it, and shows whether it is granted.
+Where a permission is missing, its row has a button that opens the right pane of System Settings
+(for Notifications, a button that asks macOS first), and you can skip any of them. Nothing is
+requested until you press its button, and you can change any of it later in Settings.
 
 - **Downloads, Desktop, Documents, Movies:** read only when you choose Grant access in
   Cleanup, so a Deep scan can look for large and old files.

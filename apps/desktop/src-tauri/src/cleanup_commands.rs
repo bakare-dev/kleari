@@ -329,7 +329,9 @@ pub fn run_scan(
         keep: &keep,
         excluded: &excluded,
     };
-    let outcome = scan::run(mode, &ctx, on_progress);
+    let mut outcome = scan::run(mode, &ctx, on_progress);
+    // Each folder counted once, in the history entry and notification as in the review.
+    outcome.items = crate::cleanup::without_nested_items(std::mem::take(&mut outcome.items));
     let mut event = Event::new(
         EventKind::Scan,
         unix_time_ms(),

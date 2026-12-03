@@ -28,6 +28,7 @@ import type {
   ScanResultLine,
   ScopeFolder,
 } from "../../v2/screens/cleanup/types";
+import { movedText, originLabel } from "./recoveryText";
 import type { QuarantineBatch, QuarantineItem } from "../../v2/screens/quarantine/types";
 import { formatGb, plural } from "../../v2/ui/format";
 import { ago, cacheMeta } from "../developer/developerView";
@@ -218,7 +219,7 @@ export function modeDefinitions(input: {
       }),
       results: finished ? resultLines(findings, finished) : [],
       doneDetail: finished
-        ? `${plural(findings.length, "item")}, ${formatGb(toGb(total))}. ${eligible.length} ${eligible.length === 1 ? "is" : "are"} eligible for quarantine. Nothing was changed.`
+        ? `${plural(findings.length, "item")}, ${formatGb(toGb(total))}. ${eligible.length} ${eligible.length === 1 ? "is" : "are"} eligible for quarantine (sizes estimated, counted once per folder). Nothing was changed.`
         : "",
     };
   };
@@ -521,7 +522,7 @@ export function lastScanSummary(review: ReviewList | null, nowMs: number): LastS
     .slice(0, 4);
   return {
     title: `${review.scan ? "Last scan found" : "Review holds"} ${formatGb(toGb(total))} in ${plural(review.findings.length, "item")}`,
-    sub: `${review.scan ? `${when(review.scan.startedAtMs, nowMs)} · ` : ""}${formatGb(toGb(eligibleBytes))} is eligible for quarantine. Risk and eligibility are shown separately.`,
+    sub: `${review.scan ? `${when(review.scan.startedAtMs, nowMs)} · ` : ""}${formatGb(toGb(eligibleBytes))} is eligible for quarantine (estimated, counted once per folder). Risk and eligibility are shown separately.`,
     totalGb: toGb(total),
     categories: groups.map(({ category, findings }) => {
       const eligible = findings.filter((finding) => finding.eligibility === "eligible").length;
@@ -574,13 +575,6 @@ export function consequences(categories: readonly FindingCategory[]): string {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : "Restore any item from Quarantine if you need it back";
 }
 
-const originText: Record<QuarantineBatchView["origin"], string> = {
-  standard: "From your standard scan",
-  deep: "From your deep scan",
-  dev: "From your developer scan",
-  sent: "Sent from Storage or Developer",
-};
-
 function quarantineItem(item: QuarantineItemView): QuarantineItem {
   const meta = categoryMeta[item.category];
   return { id: item.id, name: item.name, from: item.from, gb: toGb(item.bytes), tone: meta.tone, icon: meta.icon, status: item.status, conflict: item.status === "conflict" || undefined, chooseFolder: item.chooseFolder || undefined, neededFolder: item.neededFolder };
@@ -591,7 +585,8 @@ export function quarantineBatches(batches: readonly QuarantineBatchView[], nowMs
   return batches.map((batch) => ({
     id: batch.id,
     title: when(batch.createdMs, nowMs),
-    sub: `${originText[batch.origin]} · ${plural(batch.items.length, "item")}`,
+    moved: movedText(batch.createdMs, nowMs),
+    sub: `${originLabel(batch.origin)} · ${plural(batch.items.length, "item")}`,
     isNew: nowMs - batch.createdMs < 10 * 60_000 || undefined,
     items: batch.items.map(quarantineItem),
   }));

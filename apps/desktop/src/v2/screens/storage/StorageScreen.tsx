@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { StorageExplorer as Explorer } from "../../../features/storage/useStorageExplorer";
 import { StorageExplorer } from "./StorageExplorer";
+import { FolderTreemap } from "./FolderTreemap";
 import { Glyph } from "../../ui/icons";
 import { Button, IconTile, Modal, PageHeader, Pill, ProgressBar, ScrollBody, Segmented, Spinner, Toast, useToast, type Status } from "../../ui/components";
 import { formatGb } from "../../ui/format";
 import { headingIdFor, tabFromHash } from "../../shell/routes";
 import type { CleanupPreview } from "../../../contracts/cleanup";
 import { useRemoval } from "../../../features/removal/RemovalProvider";
-import type { AnalysisStep, FolderNode, FolderTag, LargeFile, ManagedSpace, StorageAnalysis, StorageCapacity, StorageCategoryDetail } from "./types";
+import type { AnalysisStep, Basis, FolderNode, FolderTag, LargeFile, ManagedSpace, StorageAnalysis, StorageCapacity, StorageCategoryDetail } from "./types";
 import "./storage.css";
 import { AccessSteps } from "../../ui/AccessSteps";
 
@@ -59,6 +60,22 @@ export function shouldAskForAccess(access: "granted" | "notGranted" | "unknown",
 /** A size that may be larger than shown, because something inside couldn't be read. */
 function sizeText(gb: number, lowerBound: boolean | undefined): string {
   return lowerBound ? `at least ${formatGb(gb)}` : formatGb(gb);
+}
+
+const basisMeta: Record<Basis, { label: string; status: Status; tip: string }> = {
+  measured: { label: "Measured", status: "ok", tip: "Counted by walking the folders." },
+  estimate: { label: "Estimate", status: "warn", tip: "An estimate from macOS, not counted by Kleari." },
+  notMeasured: { label: "Not measured", status: "muted", tip: "Used space Kleari didn’t count, shown as what is left over." },
+};
+
+/** Says how a figure was obtained, so measured and estimated numbers are never mixed up. */
+function BasisPill({ basis, className }: { basis: Basis; className?: string }) {
+  const meta = basisMeta[basis];
+  return (
+    <Pill status={meta.status} className={className}>
+      <span title={meta.tip}>{meta.label}</span>
+    </Pill>
+  );
 }
 
 export function StorageScreen(props: StorageScreenProps) {
@@ -179,6 +196,7 @@ export function StorageScreen(props: StorageScreenProps) {
                   <span className="st-cat-dot" aria-hidden="true" />
                   <span className="st-cat-label">{entry.label}</span>
                   <span className="v2-muted v2-num">{sizeText(entry.gb, entry.lowerBound)}</span>
+                  <span className="st-basis-text">{basisMeta[entry.basis].label}</span>
                 </button>
               ))}
             </div>
@@ -213,7 +231,8 @@ export function StorageScreen(props: StorageScreenProps) {
                       ` · ${category.lowerBound ? "at least " : ""}${Math.round((category.gb / capacity.usedGb) * 100)}% of used space`}
                   </span>
                 </span>
-                <Pill status={category.pillStatus}>{category.pill}</Pill>
+                <BasisPill basis={category.basis} />
+                {category.pill !== basisMeta[category.basis].label && <Pill status={category.pillStatus}>{category.pill}</Pill>}
               </div>
               <span className="st-blurb">{category.blurb}</span>
               {category.top.length > 0 && (
@@ -249,10 +268,13 @@ export function StorageScreen(props: StorageScreenProps) {
                   <span className="v2-row-sub">{entry.sub}</span>
                 </span>
                 <span className="v2-row-size">{entry.gb === null ? "Not reported" : formatGb(entry.gb)}</span>
+                <BasisPill basis={entry.basis} />
               </div>
             ))}
           </section>
         </div>
+
+        <SystemDataNote />
 
         <section ref={exploreRef} aria-labelledby="st-explore" className="v2-card st-explore">
           <div className="st-explore-head">
@@ -384,9 +406,31 @@ export function StorageScreen(props: StorageScreenProps) {
   );
 }
 
+/** Why Kleari has no single "System Data" number, and what its figures do and don't claim. */
+function SystemDataNote() {
+  return (
+    <details className="v2-card st-sysdata">
+      <summary>What is System Data?</summary>
+      <div className="st-sysdata-body">
+        <p>
+          macOS Settings shows one “System Data” figure. It mixes caches, logs, local snapshots, virtual memory and the sleep image with
+          other files that don’t fit another group.
+        </p>
+        <p>
+          macOS doesn’t publish a precise, stable breakdown of it, so Kleari doesn’t guess. It shows what it can measure, folder by
+          folder, and calls the rest Not measured. Its sizes can differ from Settings.
+        </p>
+        <p>
+          Purgeable space is macOS’s own estimate. macOS frees it when it needs the room, and Kleari only shows it.
+        </p>
+      </div>
+    </details>
+  );
+}
+
 /** The analysis's progress, or why it ended early, shown on the page while you carry on. */
 function AnalysisStatus({ analysis, steps, usedGb, hasResult }: { analysis: StorageAnalysis; steps: readonly AnalysisStep[]; usedGb: number | null; hasResult: boolean }) {
-  const { running, stopped, failed, percent, stepIndex, countedGb } = analysis;
+  const { running, stopped, failed, percent, stepIndex, countedGb, elapsedText } = analysis;
   if (!running) {
     if (!failed && !stopped) {
       return null;
@@ -406,7 +450,7 @@ function AnalysisStatus({ analysis, steps, usedGb, hasResult }: { analysis: Stor
     <div className="st-progress">
       <ProgressBar percent={Math.max(barPercent, 2)} label="Storage analysis" valueText={percent === null ? stepText : `${percent}%`} height={6} />
       <div className="st-progress-text" role="status" aria-live="polite">
-        <span>{steps[stepIndex]?.label ?? "Reading"}… · {stepText}</span>
+        <span>{steps[stepIndex]?.label ?? "Reading"}… · {stepText}{elapsedText && ` · ${elapsedText} so far`}</span>
         <span className="v2-num">
           {usedGb === null ? `${formatGb(countedGb)} counted` : `${formatGb(countedGb)} of ${Math.round(usedGb)} GB counted`}
           {percent !== null && ` · ${percent}%`}
@@ -416,7 +460,10 @@ function AnalysisStatus({ analysis, steps, usedGb, hasResult }: { analysis: Stor
   );
 }
 
+type Layout = "list" | "treemap";
+
 function FolderList({ tree, path, onPathChange }: { tree: FolderNode; path: readonly number[]; onPathChange: (path: readonly number[]) => void }) {
+  const [layout, setLayout] = useState<Layout>("list");
   const chain: FolderNode[] = [tree];
   for (const index of path) {
     const next = chain[chain.length - 1].children?.[index];
@@ -442,9 +489,27 @@ function FolderList({ tree, path, onPathChange }: { tree: FolderNode; path: read
         ))}
         <span className="st-crumb-total v2-num">{sizeText(current.gb, current.lowerBound)} total</span>
       </nav>
+      <div className="st-layout-bar">
+        <span className="st-layout-basis">
+          <BasisPill basis="measured" />
+          <span className="v2-card-note">Sizes here are counted by walking folders.</span>
+        </span>
+        <Segmented
+          label="Layout"
+          value={layout}
+          onChange={setLayout}
+          options={[
+            { value: "list", label: "List" },
+            { value: "treemap", label: "Treemap" },
+          ]}
+        />
+      </div>
+      {layout === "treemap" ? (
+        <FolderTreemap current={current} onOpen={(index) => onPathChange([...path, index])} />
+      ) : (
       <ul aria-label={`Folders in ${current.name}`} className="st-folders">
         {children.map(({ child, index }) => {
-          const canOpen = child.children !== undefined;
+          const canOpen = child.children !== undefined && !child.others;
           const tag = child.tag ? tagMeta[child.tag] : undefined;
           const size = sizeText(child.gb, child.lowerBound);
           return (
@@ -475,6 +540,7 @@ function FolderList({ tree, path, onPathChange }: { tree: FolderNode; path: read
           );
         })}
       </ul>
+      )}
     </>
   );
 }

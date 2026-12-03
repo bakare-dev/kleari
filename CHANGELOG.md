@@ -16,8 +16,13 @@ All notable user-facing changes to Kleari are documented here. This file follows
 
 - **Make the menu bar yours** (Settings › Notifications): choose which of Storage, Memory, CPU and Battery show and in what order, reorder quick actions with Move up and Move down, pick a relaxed refresh (every 5 s, lighter on battery and CPU) and switch on a compact menu bar. Readings still run only while the popover is open.
 
+- **Guided first run** now lists Full Disk Access, Accessibility, Notifications and Open at login, says what each is for and which features need it, shows whether it is granted, and links straight to the right System Settings pane. Everything stays optional.
+- **Storage:** a plain explanation of what macOS calls System Data, Measured and Estimate labels on each figure, a note on what was skipped, elapsed time while a scan runs, and a treemap view of the current folder.
+- **Recovery:** each quarantine batch shows when it was moved and which scan it came from, the free space on this Mac, and what the retention rules are (Kleari never empties quarantine on its own).
+
 ### Changed
 
+- **Smart Scan.** The Cleanup page's guided scan is now called Smart Scan. Findings show how confident Kleari is about what each item is, and a folder and the files inside it are counted once, not twice.
 - Opening the menu-bar popover no longer measures the Trash or looks through your apps; it reads only what it shows. Readings shared between the popover and the windows are sampled once, not repeatedly.
 - **New look: the Kleari K.** A new app icon, a one-colour menu-bar icon that follows light and dark menu bars, and the K beside the Kleari name in the sidebar, setup and menu-bar popover. The tagline is now "Your Mac. Understood. Optimised."
 

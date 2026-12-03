@@ -15,6 +15,7 @@ import { analysisStepIds } from "../../contracts/storageAnalysis";
 import type { StorageErrorKind } from "../../lib/storageIpc";
 import { formatClockTime } from "../overview/format";
 import { storageErrorText } from "./format";
+import { coverageNote, elapsedSoFar, formatElapsed } from "./scanNote";
 import type { Loadable } from "../system/systemView";
 import type {
   AnalysisStep,
@@ -43,9 +44,15 @@ export interface AnalysisState {
   result: StorageAnalysisResult | null;
   stopped: boolean;
   error: StorageErrorKind | null;
+  /** When the running analysis started (`null` when none is running). */
+  startedAtMs: number | null;
+  /** When the latest progress event arrived; elapsed time is measured to it. */
+  updatedAtMs: number | null;
 }
 
-export const idleAnalysis: AnalysisState = { running: false, progress: null, result: null, stopped: false, error: null };
+export const idleAnalysis: AnalysisState = { running: false, progress: null, result: null, stopped: false, error: null, startedAtMs: null, updatedAtMs: null };
+
+export { formatElapsed };
 
 export interface StorageView {
   volume: string;
@@ -165,7 +172,7 @@ function tagFor(category: StorageCategoryId, depth: number): FolderTag | undefin
 
 function folderNode(node: AnalysisNode, depth: number): FolderNode {
   if (node.kind === "others") {
-    return { name: "Other items", gb: toGb(node.bytes), tone: "gray", icon: "dots" };
+    return { name: "Other items", gb: toGb(node.bytes), tone: "gray", icon: "dots", others: true };
   }
   const meta = categoryMeta[node.category];
   return {
@@ -224,6 +231,7 @@ export function buildCategories(result: StorageAnalysisResult, usedBytes: number
       top: category.top.map((item) => ({ name: item.label, gb: toGb(item.bytes) })),
       pill: meta.pill,
       pillStatus: meta.pillStatus,
+      basis: "measured",
       browse: position === undefined ? undefined : [position],
       cleanupMode: meta.cleanupMode,
     };
@@ -231,7 +239,7 @@ export function buildCategories(result: StorageAnalysisResult, usedBytes: number
   const counted = result.categories.reduce((total, category) => total + category.bytes, 0);
   if (usedBytes !== null && usedBytes > counted) {
     const meta = categoryMeta.notMeasured;
-    categories.push({ id: "notMeasured", ...meta, gb: toGb(usedBytes - counted), top: [] });
+    categories.push({ id: "notMeasured", ...meta, basis: "notMeasured", gb: toGb(usedBytes - counted), top: [] });
   }
   return categories;
 }
@@ -270,15 +278,6 @@ export function buildLargeFiles(result: StorageAnalysisResult, nowMs: number): L
   });
 }
 
-export function formatElapsed(ms: number): string {
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  if (seconds < 60) {
-    return `${seconds} s`;
-  }
-  const rest = seconds % 60;
-  return rest === 0 ? `${Math.floor(seconds / 60)} min` : `${Math.floor(seconds / 60)} min ${rest} s`;
-}
-
 function countedBytes(result: StorageAnalysisResult): number {
   return result.steps.reduce((total, step) => total + step.bytes, 0);
 }
@@ -309,6 +308,7 @@ export function buildAnalysis(state: AnalysisState, usedBytes: number | null): {
       percent,
       stepIndex,
       countedGb: toGb(counted),
+      elapsedText: state.running ? elapsedSoFar(state.startedAtMs, state.updatedAtMs) : null,
       doneNote: state.result ? `${formatGb(toGb(countedBytes(state.result)))} counted in ${formatElapsed(state.result.durationMs)}` : null,
     },
     steps,
@@ -318,8 +318,8 @@ export function buildAnalysis(state: AnalysisState, usedBytes: number | null): {
 function managedSpace(overview: StorageOverview | null): ManagedSpace[] {
   const value = (reading: StorageOverview["purgeableBytes"] | undefined) => (reading?.status === "available" ? toGb(reading.value) : null);
   return [
-    { label: "Purgeable space", sub: "Estimate. macOS frees this on its own when needed", gb: value(overview?.purgeableBytes), tone: "blue", icon: "database" },
-    { label: "Swap and sleep image", sub: "Used for memory and sleep", gb: value(overview?.swapAndSleepBytes), tone: "gray", icon: "swap" },
+    { label: "Purgeable space", sub: "macOS’s own estimate. macOS frees this on its own when needed", gb: value(overview?.purgeableBytes), tone: "blue", icon: "database", basis: "estimate" },
+    { label: "Swap and sleep image", sub: "Counted from the swap and sleep-image files macOS keeps on the startup disk", gb: value(overview?.swapAndSleepBytes), tone: "gray", icon: "swap", basis: "measured" },
   ];
 }
 
@@ -338,9 +338,8 @@ function analyzedNote(result: StorageAnalysisResult | null): string | null {
     return null;
   }
   const at = `Analyzed at ${formatClockTime(result.startedAtMs)}.`;
-  const { unreadable, tooDeep, hardLinksSkipped } = result.coverage;
-  const notCounted = unreadable + tooDeep + hardLinksSkipped;
-  return notCounted === 0 ? at : `${at} ${plural(notCounted, "item")} couldn’t be read or counted, so sizes marked “at least” are minimums.`;
+  const coverage = coverageNote(result.coverage);
+  return coverage === null ? at : `${at} ${coverage}`;
 }
 
 export function buildStorageView(input: { overview: Loadable<StorageOverview>; analysis: AnalysisState; nowMs: number }): StorageView {

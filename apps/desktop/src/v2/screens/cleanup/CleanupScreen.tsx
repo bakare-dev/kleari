@@ -182,7 +182,7 @@ function RunButton({ mode, modeId, options, setOptions, onStart, onAddFolder, di
   return (
     <div className={`clean-split tone-${mode.tone}`} ref={root}>
       <div className="clean-split-buttons">
-        <button type="button" className="clean-split-main" disabled={disabled} onClick={onStart}>Start {mode.name}</button>
+        <button type="button" className="clean-split-main" disabled={disabled} onClick={onStart}>Run Smart Scan</button>
         <button
           type="button"
           className="clean-split-more"
@@ -400,11 +400,11 @@ export function CleanupScreen(props: CleanupScreenProps) {
     <>
       <PageHeader
         above={<CleanupSteps current={0} />}
-        title="Cleanup"
+        title="Smart Scan"
         headingId={headingIdFor("cleanup")}
-        subtitle="Scans only read. Nothing moves until you approve a preview."
+        subtitle="Smart Scan reads only. Choose how deep to look; nothing moves until you approve a preview."
       />
-      <ScrollBody label="Cleanup" className="clean-body">
+      <ScrollBody label="Smart Scan" className="clean-body">
         {notices.error && (
           <div role="alert" className="v2-banner v2-banner-warn">
             <IconTile tone="orange" icon="warning" size={32} />

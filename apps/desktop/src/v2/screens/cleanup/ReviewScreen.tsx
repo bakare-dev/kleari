@@ -4,6 +4,7 @@ import { Button, FloatingBar, IconTile, LinkButton, Modal, PageHeader, Pill, Swi
 import { formatGb, sum } from "../../ui/format";
 import { applyFilter, FilterBar, useListFilter, type ListFilterSpec } from "../../ui/ListFilter";
 import { headingIdFor, hrefFor } from "../../shell/routes";
+import { CONFIDENCE_LEGEND, confidenceLabel } from "../../../features/cleanup/confidence";
 import { CleanupSteps } from "./CleanupSteps";
 import { categoryMeta, eligibilityIcon, eligibilityLabel, riskStatus } from "./findingMeta";
 import { isSelectable, type Finding, type FindingCategory } from "./types";
@@ -103,6 +104,8 @@ export function ReviewScreen({ findings, subtitle, selection, onSelectionChange,
         searchWidth={190}
       />
 
+      <p className="rev-legend v2-muted">{CONFIDENCE_LEGEND}</p>
+
       <div className="rev-toolbar">
         <label className="rev-elig-toggle">
           <Switch size="sm" label="Show eligible items only" checked={eligibleOnly} onChange={(on) => { setEligibleOnly(on); resetPage(); }} />
@@ -147,7 +150,7 @@ export function ReviewScreen({ findings, subtitle, selection, onSelectionChange,
               <th scope="col" className="v2-th-glass rev-col-size" aria-sort={sortedBySize ? (filter.sort === "largest" ? "descending" : "ascending") : undefined}>
                 {sortedBySize ? `Size ${filter.sort === "largest" ? "↓" : "↑"}` : "Size"}
               </th>
-              <th scope="col" className="v2-th-glass">Risk</th>
+              <th scope="col" className="v2-th-glass">Risk and confidence</th>
               <th scope="col" className="v2-th-glass">Eligibility</th>
               <th scope="col" className="v2-th-glass rev-col-more"><span className="v2-visually-hidden">Details</span></th>
             </tr>
@@ -181,7 +184,7 @@ export function ReviewScreen({ findings, subtitle, selection, onSelectionChange,
                   </td>
                   <td><span className={`v2-pill v2-pill-tone tone-${meta.tone}`}>{meta.label}</span></td>
                   <td className="rev-col-size">{formatGb(finding.gb)}</td>
-                  <td><Pill status={riskStatus[finding.risk]}>{finding.risk} risk</Pill></td>
+                  <td className="rev-col-risk"><Pill status={riskStatus[finding.risk]}>{finding.risk} risk</Pill> <span className="rev-confidence">{confidenceLabel(finding.certainty)}</span></td>
                   <td><EligibilityText finding={finding} /></td>
                   <td className="rev-col-more">
                     <button type="button" className="rev-more" aria-label={`Details for ${finding.name}`} onClick={() => setOpenId(finding.id)}>
@@ -308,8 +311,8 @@ function FindingDrawer({ finding, selected, onToggle, onClose, onReveal, onCopy,
         </ul>
       </div>
       <dl className="rev-drawer-facts">
-        <dt>Certainty</dt>
-        <dd className="rev-strong">{finding.certainty}</dd>
+        <dt>Confidence</dt>
+        <dd className="rev-strong">{confidenceLabel(finding.certainty)}</dd>
         <dt>Risk</dt>
         <dd><Pill status={riskStatus[finding.risk]}>{finding.risk} risk</Pill></dd>
         <dt>Eligibility</dt>

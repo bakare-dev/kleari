@@ -14,6 +14,7 @@ import {
   reviewSubtitle,
   scopeFolders,
 } from "../features/cleanup/cleanupView";
+import { freeSpaceText } from "../features/cleanup/recoveryText";
 import type { useCleanupReview } from "../features/cleanup/useCleanupReview";
 import type { useCleanupScan } from "../features/cleanup/useCleanupScan";
 import type { useQuarantine } from "../features/cleanup/useQuarantine";
@@ -260,6 +261,7 @@ export function QuarantineRoute({ quarantine }: { quarantine: Quarantine }) {
       deleted={new Set()}
       job={quarantine.job}
       oldest={oldestText(batches, nowMs)}
+      freeSpace={freeSpaceText(list?.status === "available" ? list.availableBytes : null)}
       unavailable={
         list?.status === "unavailable"
           ? { text: historyReasonText[list.reason], folder: list.folder }
