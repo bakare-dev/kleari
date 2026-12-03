@@ -3,6 +3,8 @@
 //! and sends what it left in the Library to the review. Nothing here deletes anything; the
 //! leftovers move only after the user approves a preview, into quarantine.
 
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -156,8 +158,16 @@ pub enum RemoveOutcome {
     Refused,
     /// It changed or went away since the scan: scan again.
     Changed,
-    /// macOS didn't move it (usually App Management permission, or an admin-owned app).
+    /// macOS didn't move it, and it belongs to another account (an administrator's installer,
+    /// or the App Store): Kleari never asks for administrator rights.
+    AdminOwned,
+    /// macOS didn't move it (usually the App Management permission).
     Failed,
+}
+
+/// Whether the bundle belongs to an account other than `uid`. `false` if it can't be read.
+fn owned_by_other(path: &Path, uid: u32) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|found| found.uid() != uid)
 }
 
 /// Moves an app from the last scan to the Trash, then prepares its leftovers for removal.
@@ -190,7 +200,13 @@ pub async fn remove_app(app: AppHandle, id: String) -> Result<RemoveOutcome, Com
             return Ok(RemoveOutcome::Changed);
         }
         if !crate::uninstall::trash(&bundle.path) {
-            return Ok(RemoveOutcome::Failed);
+            // SAFETY: getuid has no preconditions and can't fail.
+            let uid = unsafe { libc::getuid() };
+            return Ok(if owned_by_other(&bundle.path, uid) {
+                RemoveOutcome::AdminOwned
+            } else {
+                RemoveOutcome::Failed
+            });
         }
         state.forget(&id);
         let history = app.state::<History>();
@@ -248,4 +264,18 @@ fn same_bundle(bundle: &apps::Bundle) -> bool {
     crate::developer::open_absolute(parent)
         .and_then(|(dir, _)| dir.stat_child(&name).ok())
         .is_some_and(|now| now.is_dir() && now.dev == bundle.stat.dev && now.ino == bundle.stat.ino)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_another_accounts_bundle_counts_as_admin_owned() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let owner = std::fs::metadata(path).expect("crate folder").uid();
+        assert!(!owned_by_other(path, owner));
+        assert!(owned_by_other(path, owner.wrapping_add(1)));
+        assert!(!owned_by_other(&path.join("no-such.app"), owner));
+    }
 }

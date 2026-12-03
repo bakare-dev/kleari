@@ -11,6 +11,7 @@ All notable user-facing changes to Kleari are documented here. This file follows
 ### Fixed
 
 - Turning on Accessibility for Kleari is now noticed while it is running. It kept showing "not granted" until Kleari was restarted.
+- When an app can't be removed because an administrator or the App Store installed it, Apps now says so and how to remove it, instead of suggesting App Management.
 
 ## [1.1.0] - 2026-12-03
 
