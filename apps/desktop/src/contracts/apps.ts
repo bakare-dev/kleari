@@ -60,6 +60,7 @@ export type RemoveOutcome =
   | { status: "running" }
   | { status: "refused" }
   | { status: "changed" }
+  | { status: "adminOwned" }
   | { status: "failed" };
 
 const MAX_APPS = 2_000;
@@ -149,7 +150,7 @@ export function parseAppsScan(payload: unknown): AppsScan {
 
 export function parseRemoveOutcome(payload: unknown): RemoveOutcome {
   const fields = record(payload, "$");
-  const status = oneOf(["removed", "running", "refused", "changed", "failed"] as const, fields.status, "status");
+  const status = oneOf(["removed", "running", "refused", "changed", "adminOwned", "failed"] as const, fields.status, "status");
   if (status === "removed") {
     return {
       status,

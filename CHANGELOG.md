@@ -6,6 +6,13 @@ All notable user-facing changes to Kleari are documented here. This file follows
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-03
+
+### Fixed
+
+- Turning on Accessibility for Kleari is now noticed while it is running. It kept showing "not granted" until Kleari was restarted.
+- When an app can't be removed because an administrator or the App Store installed it, Apps now says so and how to remove it, instead of suggesting App Management.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added
@@ -346,7 +353,8 @@ The first release of Kleari.
   **Beta updates** in Settings › About to also get betas.
 - **Uninstall** from Settings › About, moving Kleari and its data to the Trash.
 
-[Unreleased]: https://github.com/bakare-dev/kleari/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/bakare-dev/kleari/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/bakare-dev/kleari/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/bakare-dev/kleari/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/bakare-dev/kleari/compare/v0.1.0-beta.6...v1.0.0
 [0.1.0-beta.6]: https://github.com/bakare-dev/kleari/compare/v0.1.0-beta.5...v0.1.0-beta.6
