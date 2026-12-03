@@ -335,6 +335,7 @@ fn checks<'a>(
         keep: &|_| true,
         excluded: &[],
         app_folders: &[],
+        reread_open: &|| Some(NOTHING_OPEN.clone()),
     }
 }
 
@@ -2474,6 +2475,81 @@ fn prepared_emulators_are_held_when_one_runs_or_android_studio_is_installed() {
             Some(WhyNot::ManageInAndroidStudio)
         )
     );
+}
+
+/// The whole selection passes, then something changes before the item's own turn: the last
+/// look, just before the move or delete, still catches it.
+#[test]
+fn emulators_are_looked_at_again_just_before_they_move_or_are_deleted() {
+    let home = Home::new("avd-last-look");
+    let image = home.write(".android/avd/Pixel.avd/userdata.img", 2_000_000);
+    let history = home.history();
+    let home_path = home.home();
+    let applications = home_path.join("Applications");
+    fs::create_dir_all(&applications).expect("apps");
+    let apps = [applications.clone()];
+    let state = CleanupState::default();
+    let ids = state.add_direct(android_items(
+        &home_path,
+        &history,
+        &apps,
+        Some(&NOTHING_OPEN),
+        "androidAvd",
+        ".android/avd",
+    ));
+    let cancel = AtomicBool::new(false);
+    let started = || Some(OpenPaths::from_paths(vec![image.clone()]));
+    let installed = || {
+        install_studio(&applications);
+        Some(NOTHING_OPEN.clone())
+    };
+    let unread = || None;
+    let looks: [&dyn Fn() -> Option<OpenPaths>; 3] = [&started, &installed, &unread];
+    for reread_open in looks {
+        let checks = Checks {
+            app_folders: &apps,
+            reread_open,
+            ..self::checks(&home_path, &history, &cancel, &[])
+        };
+        let preview = execute::create_preview(&state, &ids, &checks, now_ms());
+        assert_eq!(preview.items[0].state, PlannedState::Planned);
+        assert_eq!(preview.items[0].tool, Some("androidAvd"));
+        let outcome = execute::delete_now(
+            &state,
+            &preview.id,
+            &checks,
+            &history,
+            "page",
+            now_ms,
+            |_| {},
+        );
+        let execute::DeleteNowOutcome::Finished { items, .. } = outcome else {
+            panic!("checked per item: {outcome:?}");
+        };
+        assert!(matches!(
+            items[0].state,
+            execute::DeleteState::Failed { .. }
+        ));
+        assert!(image.exists());
+
+        let _ = fs::remove_dir_all(applications.join("Android Studio.app"));
+        let preview = execute::create_preview(&state, &ids, &checks, now_ms());
+        let outcome = execute::approve(
+            &state,
+            &preview.id,
+            &checks,
+            &history,
+            "sent",
+            now_ms,
+            |_| {},
+        );
+        let ApproveOutcome::Finished { items, .. } = outcome else {
+            panic!("checked per item: {outcome:?}");
+        };
+        assert!(matches!(items[0].state, execute::MoveState::Failed { .. }));
+        assert!(image.exists());
+        let _ = fs::remove_dir_all(applications.join("Android Studio.app"));
+    }
 }
 
 /// The Developer page's SDK item, prepared with Android Studio looked for in `apps`.

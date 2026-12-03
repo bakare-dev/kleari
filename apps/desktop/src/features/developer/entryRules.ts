@@ -18,6 +18,13 @@ export const androidAvdWhenOffered = {
   after: "Kleari didn't find Android Studio; if you keep it somewhere unusual, leave this alone. Your virtual devices and everything saved in them go with this folder, and nothing recreates them.",
 } as const;
 
+/** Said before approval when a selection holds data nothing recreates. */
+export function savedDataWarning(items: readonly { tool: string | null }[]): string | null {
+  return items.some((item) => item.tool === "androidAvd")
+    ? "Android emulators hold saved data that nothing recreates: if you delete them permanently, it is gone for good"
+    : null;
+}
+
 export function resolveRules(meta: Rules & { whenOffered?: Pick<Rules, "risk" | "after"> }, reviewId: string | null): Rules {
   const { risk, after, inspectOnly, whenOffered } = meta;
   return whenOffered && reviewId !== null ? { ...whenOffered, inspectOnly: false } : { risk, after, inspectOnly };

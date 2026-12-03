@@ -32,6 +32,7 @@ import { movedText, originLabel } from "./recoveryText";
 import type { QuarantineBatch, QuarantineItem } from "../../v2/screens/quarantine/types";
 import { formatGb, plural } from "../../v2/ui/format";
 import { ago, cacheMeta } from "../developer/developerView";
+import { savedDataWarning } from "../developer/entryRules";
 
 const GB = 1_000_000_000;
 const DAY_MS = 86_400_000;
@@ -545,9 +546,12 @@ export function lastScanSummary(review: ReviewList | null, nowMs: number): LastS
 }
 
 /** What moving these categories means afterwards. */
-export function consequences(categories: readonly FindingCategory[]): string {
-  const parts: string[] = [];
-  const has = (category: FindingCategory) => categories.includes(category);
+export function consequences(items: readonly { category: FindingCategory; tool: string | null }[]): string {
+  const lost = savedDataWarning(items);
+  const parts: string[] = lost === null ? [] : [lost];
+  // Emulators are listed with the package caches, but nothing downloads them again.
+  const rebuilt = items.filter((item) => savedDataWarning([item]) === null);
+  const has = (category: FindingCategory) => rebuilt.some((item) => item.category === category);
   if (has("xcode")) {
     parts.push("Xcode rebuilds its data on your next build");
   }

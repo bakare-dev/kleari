@@ -623,6 +623,7 @@ fn with_checks<T>(
         cancel: &cancel,
         keep: &keep,
         excluded: &excluded,
+        reread_open: &|| open_paths::read().ok(),
     };
     Ok(run(&checks, &history, &cleanup))
 }

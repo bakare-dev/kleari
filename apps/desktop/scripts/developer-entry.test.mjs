@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { androidAvdWhenOffered, androidSdkWhenOffered, resolveRules, reviewIdsFor } from "../src/features/developer/entryRules.ts";
+import { androidAvdWhenOffered, androidSdkWhenOffered, resolveRules, reviewIdsFor, savedDataWarning } from "../src/features/developer/entryRules.ts";
+
+test("a selection with emulators warns before approval that their data is lost for good", () => {
+  assert.match(savedDataWarning([{ tool: null }, { tool: "androidAvd" }]), /nothing recreates.*delete.*permanently.*gone for good/);
+  assert.equal(savedDataWarning([{ tool: "androidSdk" }, { tool: null }]), null);
+});
 
 const sdk = { risk: "info", inspectOnly: true, after: "Size only.", whenOffered: androidSdkWhenOffered };
 

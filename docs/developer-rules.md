@@ -49,8 +49,9 @@ Without Android Studio each can be selected as "Check first": never preselected 
 such as Flutter, React Native or Gradle may still use the SDK, and removing it means
 downloading it again. The emulators folder holds your virtual devices and everything saved in
 them, which nothing recreates. Each is held while anything in it is open (adb, a running
-emulator, Gradle). Both checks run again at preview and before it is moved or deleted.
-Cleanup scans never list them.
+emulator, Gradle). Both checks run again at preview, when you approve, and once more, with
+the open files read afresh, just before that item's own move or delete. Cleanup scans never
+list them. The confirmation says emulator data is gone for good if deleted permanently.
 
 ## Projects (found by marker file)
 

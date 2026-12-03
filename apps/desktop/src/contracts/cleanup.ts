@@ -203,6 +203,8 @@ export interface PlannedItem {
   category: FindingCategory;
   location: string;
   whyNot: WhyNot | null;
+  /** A Developer catalog ID for a known tool cache. */
+  tool: string | null;
 }
 
 export interface CleanupPreview {
@@ -453,6 +455,7 @@ export function parsePreview(payload: unknown): CleanupPreview {
         category: oneOf(findingCategories, item.category, `items[${index}].category`),
         location: text(item.location, `items[${index}].location`),
         whyNot: nullable(item.whyNot, (reason) => oneOf(whyNots, reason, `items[${index}].whyNot`)),
+        tool: nullable(item.tool, (tool) => text(tool, `items[${index}].tool`)),
       };
     }),
   };

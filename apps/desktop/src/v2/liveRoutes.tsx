@@ -219,7 +219,7 @@ export function PreviewRoute({ review, quarantine }: { review: CleanupReview; qu
       failedItem={items.find((item) => item.id === failedId)}
       failedText={failure === undefined ? undefined : moveFailureText[failure]}
       errorText={preview.error}
-      consequences={consequences([...new Set(items.map((item) => item.category))])}
+      consequences={consequences(preview.items)}
       mode={preview.mode}
       deleteError={preview.deleteError}
       onApprove={review.approve}

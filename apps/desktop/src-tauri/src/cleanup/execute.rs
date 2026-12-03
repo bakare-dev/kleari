@@ -39,6 +39,8 @@ pub struct Checks<'a> {
     /// Where Android Studio is looked for before the Android SDK moves
     /// (`apps::app_folders`); empty counts it as installed.
     pub app_folders: &'a [PathBuf],
+    /// Reads what is open again, for the last look before the SDK or emulators go.
+    pub reread_open: &'a dyn Fn() -> Option<OpenPaths>,
 }
 
 impl Checks<'_> {
@@ -103,6 +105,23 @@ impl Checks<'_> {
     /// Eligible right now: with the apps running now, its project not in use and on the
     /// quarantine's volume.
     fn eligible_now(&self, item: &Candidate) -> bool {
+        self.eligible_with(item, self.open)
+    }
+
+    /// The last look, just before an item's own move or delete. For the Android SDK and
+    /// emulators, whose turn may come long after the checks (and whose data may not come
+    /// back), open files and Android Studio are read afresh. Others pass.
+    fn still_unused(&self, item: &Candidate) -> bool {
+        match item.kind {
+            policy::Kind::Catalog(id) if android::managed_by_studio(id) => {
+                let open = (self.reread_open)();
+                self.eligible_with(item, open.as_ref())
+            }
+            _ => true,
+        }
+    }
+
+    fn eligible_with(&self, item: &Candidate, open: Option<&OpenPaths>) -> bool {
         let same_volume = self.store_dev.is_some_and(|dev| dev == item.identity.dev);
         let file_name = super::display_name_of(&item.path);
         let mut facts = item.facts;
@@ -115,7 +134,7 @@ impl Checks<'_> {
                 &file_name,
                 facts,
                 self.running,
-                item.project_in_use(self.open),
+                item.project_in_use(open),
                 same_volume,
             )
             .eligibility
@@ -147,6 +166,8 @@ pub struct PlannedItem {
     pub category: super::policy::Category,
     pub location: String,
     pub why_not: Option<super::WhyNot>,
+    /// The Developer catalog ID of a known tool cache, so the sheet can say what is lost.
+    pub tool: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -204,6 +225,7 @@ pub fn create_preview(
             category: finding.category,
             location: finding.location,
             why_not: finding.why_not,
+            tool: finding.tool,
         });
     }
     let id = new_id(now_ms);
@@ -406,7 +428,10 @@ pub fn approve(
         // Immediately before this item's rename: the preferences once more, on its time read
         // now (an earlier item's move may have taken a while), then `move_in` checks the
         // identity. A change in between leaves it where it is.
-        let outcome = if checks.clear_of_exclusions(item) && checks.kept_now(item, entry.bytes) {
+        let outcome = if checks.clear_of_exclusions(item)
+            && checks.kept_now(item, entry.bytes)
+            && checks.still_unused(item)
+        {
             store.move_in(&item.path, entry.identity, &batch.id, &record.id)
         } else {
             Err(Failure::Changed)
@@ -552,7 +577,10 @@ pub fn delete_now(
             state: DeleteState::Deleting,
         });
         // The preferences once more, on its time read now; then the identity, by handle.
-        let outcome = if checks.clear_of_exclusions(item) && checks.kept_now(item, entry.bytes) {
+        let outcome = if checks.clear_of_exclusions(item)
+            && checks.kept_now(item, entry.bytes)
+            && checks.still_unused(item)
+        {
             crate::quarantine::Store::delete_in_place(&item.path, entry.identity)
         } else {
             Err(Failure::Changed)
