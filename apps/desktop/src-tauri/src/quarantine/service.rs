@@ -369,6 +369,8 @@ pub(super) fn available_from(blocks: u64, block_size: u64) -> Option<u64> {
 }
 
 /// Free bytes on the volume holding `path`, or `None` if it can't be read.
+// `f_bavail` is 32 bits on macOS and already a `u64` on Linux, where CI also lints this.
+#[allow(clippy::useless_conversion)]
 fn volume_available(path: &Path) -> Option<u64> {
     let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();

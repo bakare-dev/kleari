@@ -64,6 +64,7 @@ pub enum DockIcon {
     /// The Dock listed none, or the app didn't move so its icon stays.
     Absent,
     /// Removed: the Dock restarted and its lists no longer name the app.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Removed,
     /// The Dock's settings couldn't be changed, or it wasn't seen to restart without the
     /// icon: drag it off.
