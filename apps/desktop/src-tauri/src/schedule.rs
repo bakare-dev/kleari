@@ -7,6 +7,8 @@
 //! next check. A schedule that was just turned on or changed waits for its next time instead
 //! of scanning at once. A check waits while a scan or a quarantine move, restore or delete runs.
 
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -17,7 +19,7 @@ use crate::cleanup_commands::{run_scan, ScanOrigin};
 use crate::history::{unix_time_ms, History};
 use crate::persistence::Database;
 use crate::preferences::{self, Frequency, ScanSchedule};
-use crate::quarantine::QuarantineState;
+use crate::quarantine::{OperationGuard, QuarantineState};
 
 /// Where the schedule's own state is kept; the version changes if its shape does.
 const KEY: &str = "scan_schedule.v1";
@@ -155,6 +157,18 @@ pub fn status(db: &Database, schedule: &ScanSchedule) -> Status {
     }
 }
 
+/// What a scheduled scan holds while it runs, or `None` while a quarantine move, restore or
+/// delete, or another scan, is running (tried again next check). The quarantine guard is kept
+/// until the review has been replaced, so nothing moves under a scan reading it.
+fn claim<'a>(
+    operations: &'a QuarantineState,
+    cleanup: &CleanupState,
+) -> Option<(OperationGuard<'a>, Arc<AtomicBool>)> {
+    let operation = operations.begin().ok()?;
+    let cancel = cleanup.begin_scan().ok()?;
+    Some((operation, cancel))
+}
+
 /// Checks the schedule once, scanning if a time has passed.
 fn check(app: &AppHandle) {
     let history = app.state::<History>();
@@ -181,13 +195,9 @@ fn check(app: &AppHandle) {
             );
         }
         Decision::Scan => {
-            // Not while a quarantine move, restore or delete runs (the guard is dropped at
-            // once: scanning only reads), nor during another scan. Tried again next check.
-            if app.state::<QuarantineState>().begin().is_err() {
-                return;
-            }
+            let operations = app.state::<QuarantineState>();
             let cleanup = app.state::<CleanupState>();
-            let Ok(cancel) = cleanup.begin_scan() else {
+            let Some((_operation, cancel)) = claim(&operations, &cleanup) else {
                 return;
             };
             // Recorded first, so a failing scan isn't retried every minute until its next time.
@@ -256,6 +266,35 @@ mod tests {
             settled_ms,
             last_scan_ms: None,
         }
+    }
+
+    #[test]
+    fn a_scheduled_scan_keeps_quarantine_operations_out_until_it_ends() {
+        let operations = QuarantineState::default();
+        let cleanup = CleanupState::default();
+
+        let claimed = claim(&operations, &cleanup).expect("nothing else is running");
+        assert!(operations.begin().is_err(), "no move during the scan");
+
+        drop(claimed);
+        assert!(operations.begin().is_ok(), "released when the scan ends");
+    }
+
+    #[test]
+    fn a_scheduled_scan_waits_and_holds_nothing_while_something_else_runs() {
+        let operations = QuarantineState::default();
+        let cleanup = CleanupState::default();
+
+        let moving = operations.begin().expect("idle");
+        assert!(claim(&operations, &cleanup).is_none());
+        drop(moving);
+
+        cleanup.begin_scan().expect("idle");
+        assert!(claim(&operations, &cleanup).is_none());
+        assert!(
+            operations.begin().is_ok(),
+            "the quarantine guard is not left held"
+        );
     }
 
     #[test]
