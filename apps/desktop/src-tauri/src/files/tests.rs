@@ -363,3 +363,74 @@ fn only_the_menus_options_are_accepted() {
     }
     .valid());
 }
+
+#[test]
+fn two_hard_links_to_one_inode_are_one_file_not_duplicates() {
+    let home = Home::new("hardlinks");
+    let content = vec![5_u8; 2_000_000];
+    let original = home.write("Documents/data.bin", &content);
+    let linked = home.0.join("Desktop/data link.bin");
+    fs::create_dir_all(linked.parent().expect("parent")).expect("folder");
+    fs::hard_link(&original, &linked).expect("hard link");
+    let state = FilesState::default();
+
+    let result = run(&home, &state, Tool::Duplicates, options());
+    assert!(
+        result.groups.is_empty(),
+        "hard links share their space: nothing to reclaim"
+    );
+
+    // A real copy beside them is found once, with only one of the linked paths.
+    home.write("Downloads/data copy.bin", &content);
+    let result = run(&home, &FilesState::default(), Tool::Duplicates, options());
+    assert_eq!(result.groups.len(), 1);
+    assert_eq!(result.groups[0].items.len(), 2);
+}
+
+#[test]
+fn symlinks_are_skipped_so_a_link_is_never_a_duplicate_of_its_target() {
+    let home = Home::new("symlinks");
+    let content = vec![6_u8; 2_000_000];
+    let target = home.write("Documents/data.bin", &content);
+    let link = home.0.join("Desktop/data-link.bin");
+    fs::create_dir_all(link.parent().expect("parent")).expect("folder");
+    std::os::unix::fs::symlink(&target, &link).expect("symlink");
+    // A linked folder is not entered either.
+    let outside = home.write("Archive/same.bin", &content);
+    let folder_link = home.0.join("Downloads/archive-link");
+    fs::create_dir_all(folder_link.parent().expect("parent")).expect("folder");
+    std::os::unix::fs::symlink(outside.parent().expect("folder"), &folder_link)
+        .expect("folder symlink");
+    let state = FilesState::default();
+
+    let result = run(&home, &state, Tool::Duplicates, options());
+    // The only real copies are data.bin and Archive/same.bin; neither link is listed.
+    assert_eq!(result.groups.len(), 1);
+    let listed = names(&result.groups[0]);
+    assert_eq!(listed.len(), 2);
+    assert!(listed
+        .iter()
+        .all(|name| *name == "data.bin" || *name == "same.bin"));
+}
+
+#[test]
+fn a_found_item_can_be_looked_up_by_id_only_while_it_exists() {
+    let home = Home::new("existing");
+    let content = vec![7_u8; 2_000_000];
+    let first = home.write("Documents/a.bin", &content);
+    home.write("Desktop/b.bin", &content);
+    let state = FilesState::default();
+    let result = run(&home, &state, Tool::Duplicates, options());
+    let items = &result.groups[0].items;
+
+    assert_eq!(state.existing_path("not-an-id"), None);
+    for item in items {
+        assert!(state.existing_path(&item.id).is_some());
+    }
+    fs::remove_file(&first).expect("remove");
+    let gone = items
+        .iter()
+        .find(|item| item.name == "a.bin")
+        .expect("listed");
+    assert_eq!(state.existing_path(&gone.id), None);
+}

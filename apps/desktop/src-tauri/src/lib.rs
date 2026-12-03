@@ -177,6 +177,8 @@ pub fn run() {
             files_commands::cancel_files_scan,
             files_commands::prepare_files_removal,
             files_commands::open_found_folder,
+            files_commands::reveal_files_item,
+            activity::get_scan_change,
             maintenance_commands::get_maintenance_info,
             maintenance_commands::run_maintenance_task,
             maintenance_commands::prepare_launch_agent_removal,

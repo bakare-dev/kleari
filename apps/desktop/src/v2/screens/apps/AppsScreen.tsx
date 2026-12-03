@@ -3,9 +3,10 @@ import type { AppEntry, AppsScan, InstallerEntry, LeftoverEntry } from "../../..
 import type { CleanupPreview } from "../../../contracts/cleanup";
 import { Button, FloatingBar, IconTile, Modal, PageHeader, Pill, Segmented, Spinner, StatCard, Toast, useToast } from "../../ui/components";
 import { formatGb, plural, sum } from "../../ui/format";
-import { headingIdFor, tabFromHash } from "../../shell/routes";
+import { headingIdFor, navigate, tabFromHash } from "../../shell/routes";
 import { useRemoval } from "../../../features/removal/RemovalProvider";
 import { cacheBytes } from "../../../features/apps/useApps";
+import { CAUTION, groupLeftovers, installedText, kindHeading, kindNote, UPDATE_NOTE } from "../../../features/apps/leftoverGroups";
 import { Picture } from "../../ui/Picture";
 import { applyFilter, FilterBar, useListFilter, type ListFilterSpec, type ListId, type TypeChip } from "../../ui/ListFilter";
 import "../developer/developer.css";
@@ -221,7 +222,7 @@ export function AppsScreen(props: AppsScreenProps) {
                         <Picture source="app" id={app.id} size={30} label={app.name} fallback={<IconTile tone={app.apple ? "gray" : "blue"} icon="apps" size={30} />} />
                         <span className="v2-row-text">
                           <span className="v2-row-title">{app.name}</span>
-                          <span className="v2-row-sub v2-ellipsis">{[app.version && `Version ${app.version}`, app.location].filter(Boolean).join(" · ")}</span>
+                          <span className="v2-row-sub v2-ellipsis" title={UPDATE_NOTE}>{[installedText(app.version, app.modifiedMs, Date.now()), app.location].filter(Boolean).join(" · ")}</span>
                         </span>
                       </button>
                       <span className="dev-size">{formatGb(gb(app.bytes + app.leftoverBytes))}</span>
@@ -281,14 +282,23 @@ export function AppsScreen(props: AppsScreenProps) {
                     </span>
                   </div>
                   {focused.leftovers.length > 0 ? (
-                    <ul className="v2-info-list dev-parts">
-                      {focused.leftovers.map((left) => (
-                        <li key={`${left.location}/${left.name}`}>
-                          <span className="v2-ellipsis">{left.location.replace(/^~\/Library\//, "")} › {left.name}</span>
-                          <strong className="v2-num">{size(left)}</strong>
-                        </li>
+                    <>
+                      {groupLeftovers(focused.leftovers).map((group) => (
+                        <div key={group.kind} className="apps-group">
+                          <h3 className="apps-group-title">{kindHeading(group.kind)} · {plural(group.entries.length, "item")} · {size(group)}</h3>
+                          <span className="v2-card-note">{kindNote(group.kind)[0].toUpperCase()}{kindNote(group.kind).slice(1)}</span>
+                          <ul className="v2-info-list dev-parts">
+                            {group.entries.map((left) => (
+                              <li key={`${left.location}/${left.name}`}>
+                                <span className="v2-ellipsis">{left.location.replace(/^~\/Library\//, "")} › {left.name}</span>
+                                <strong className="v2-num">{size(left)}</strong>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
                       ))}
-                    </ul>
+                      <span className="v2-card-note">{CAUTION}</span>
+                    </>
                   ) : (
                     <span className="v2-card-note">Nothing found in your Library for this app.</span>
                   )}
@@ -309,6 +319,11 @@ export function AppsScreen(props: AppsScreenProps) {
                     </Button>
                     {focused.running && <span className="v2-card-note">Quit it first.</span>}
                   </div>
+                  <span className="v2-card-note">
+                    <button type="button" className="apps-link" onClick={() => navigate("system")}>
+                      Login items and launch agents are on the System page
+                    </button>
+                  </span>
                 </section>
               )}
               {failed && (
@@ -351,10 +366,26 @@ export function AppsScreen(props: AppsScreenProps) {
               </div>
             </div>
             <p className="v2-dialog-text">
-              {confirm.leftovers.length > 0
-                ? `Then Kleari shows you the ${plural(confirm.leftovers.length, "item")} it keeps in your Library (${formatGb(gb(confirm.leftoverBytes))}), so you can remove those too if you like.`
-                : "It keeps nothing else in your Library that Kleari found."}
+              {confirm.name} goes to the Trash first. What it keeps in your Library is not removed: Kleari then shows it to you here with a preview, and nothing moves until you approve it.
             </p>
+            {confirm.leftovers.length > 0 ? (
+              <>
+                <p className="v2-dialog-text">
+                  The review will offer up to {plural(confirm.leftovers.length, "item")} ({formatGb(gb(confirm.leftoverBytes))}):
+                </p>
+                <ul className="v2-info-list" aria-label="What the review will offer">
+                  {groupLeftovers(confirm.leftovers).map((group) => (
+                    <li key={group.kind}>
+                      <span>{kindHeading(group.kind)} · {plural(group.entries.length, "item")}</span>
+                      <strong className="v2-num">{size(group)}</strong>
+                    </li>
+                  ))}
+                </ul>
+                <span className="v2-card-note">{CAUTION}</span>
+              </>
+            ) : (
+              <p className="v2-dialog-text">It keeps nothing else in your Library that Kleari found.</p>
+            )}
             <div className="v2-dialog-actions">
               <Button variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button>
               <Button variant="danger" disabled={busy} onClick={() => remove(confirm)}>

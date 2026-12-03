@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Glyph, StatusMark, type IconName } from "../../ui/icons";
 import { Button, Dot, IconTile, LinkButton, Modal, PageHeader, Pill, ScrollBody, Spinner, Toast, radioGroupKeyDown, useToast, type Tone } from "../../ui/components";
 import { formatGb, plural } from "../../ui/format";
+import { scanChangeText, type ScanChange } from "../../../features/cleanup/scanChange";
+import { fetchScanChange } from "../../../lib/scanChangeIpc";
 import { headingIdFor, hrefFor, navigate } from "../../shell/routes";
 import { CleanupSteps } from "./CleanupSteps";
 import { isQuickScanHash, shouldStartQuickScan } from "./quickScan";
@@ -314,11 +316,41 @@ function foundText(found: StepFound | undefined): string {
   return found ? `${plural(found.items, "item")} · ${formatGb(found.bytes / 1e9)}` : "";
 }
 
+/** How this scan compares with the previous one of its kind; read again whenever a scan ends, no timers. */
+function useScanChange(phase: CleanupScanState["phase"]): ScanChange | null {
+  const [change, setChange] = useState<ScanChange | null>(null);
+  useEffect(() => {
+    if (phase !== "idle" && phase !== "done") {
+      return;
+    }
+    let live = true;
+    fetchScanChange().then(
+      (next) => {
+        if (live) {
+          setChange(next);
+        }
+      },
+      () => {
+        // Deliberate: the comparison is a nicety; without it the page just shows no line.
+        if (live) {
+          setChange(null);
+        }
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [phase]);
+  return change;
+}
+
 export function CleanupScreen(props: CleanupScreenProps) {
   const { modes, folders, lastScan, scan, notices, options } = props;
   const [selectedMode, setSelectedMode] = useState<ScanMode>(props.preset?.mode ?? scan.mode);
   const [grant, setGrant] = useState<{ folder: ScopeFolder; step: GrantStep } | null>(null);
   const toast = useToast();
+  const scanChange = useScanChange(scan.phase);
+  const changeText = scanChange === null ? null : scanChangeText(scanChange, Date.now());
 
   // `#cleanup/quick` (the menu bar's Quick Scan) starts one Standard scan, then the hash becomes
   // `#cleanup` so a reload or Back never starts another. The latest props are read when it fires.
@@ -577,6 +609,13 @@ export function CleanupScreen(props: CleanupScreenProps) {
                   </li>
                 ))}
               </ul>
+            )}
+
+            {(phase === "idle" || phase === "done") && changeText && (
+              <p className="clean-change">
+                <strong>{changeText.headline}</strong>
+                <span>{changeText.note}</span>
+              </p>
             )}
 
             <div className="clean-run-foot">

@@ -86,9 +86,53 @@ pub struct LeftoverEntry {
     pub location: String,
     /// The app it belongs to: its name, or its bundle ID when the app is gone.
     pub owner: String,
+    /// What kind of data it is, from its top-level Library folder.
+    pub kind: LeftoverKind,
     pub bytes: u64,
     pub lower_bound: bool,
     pub modified_ms: Option<u64>,
+}
+
+/// What a leftover holds, to help judge it. Never a promise that it is safe to remove.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LeftoverKind {
+    /// Settings: `Preferences` (and `ByHost`).
+    Preferences,
+    /// Caches an app can rebuild: `Caches`. (`HTTPStorages` and `WebKit` hold sign-ins and website
+    /// data, so they are `SupportData`.)
+    Caches,
+    /// The app's own data: `Application Support`, containers, saved state, logs, cookies,
+    /// scripts and launch agents.
+    SupportData,
+    /// Anywhere else.
+    Other,
+}
+
+/// The kind of a leftover, from its path relative to `~/Library` (`Caches/com.example.app`),
+/// by the top-level folder.
+pub fn leftover_kind(path_under_library: &Path) -> LeftoverKind {
+    let top = path_under_library
+        .components()
+        .next()
+        .and_then(|part| part.as_os_str().to_str());
+    match top {
+        Some("Preferences") => LeftoverKind::Preferences,
+        Some("Caches") => LeftoverKind::Caches,
+        Some(
+            "Application Support"
+            | "HTTPStorages"
+            | "WebKit"
+            | "Containers"
+            | "Group Containers"
+            | "Saved Application State"
+            | "Logs"
+            | "Cookies"
+            | "Application Scripts"
+            | "LaunchAgents",
+        ) => LeftoverKind::SupportData,
+        _ => LeftoverKind::Other,
+    }
 }
 
 /// An installer in Downloads or on the Desktop.
@@ -571,6 +615,9 @@ fn leftover_entry(
             .map(|parent| display_path(parent, home))
             .unwrap_or_default(),
         owner,
+        kind: home
+            .and_then(|home| path.strip_prefix(home.join("Library")).ok())
+            .map_or(LeftoverKind::Other, leftover_kind),
         bytes: measured.bytes,
         lower_bound: measured.lower_bound,
         modified_ms: modified_ms(measured.newest_modified_s),

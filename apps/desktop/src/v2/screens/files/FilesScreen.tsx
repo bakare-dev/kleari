@@ -4,13 +4,15 @@ import type { FileCategory } from "../../../contracts/storage";
 import type { Files } from "../../../features/files/useFiles";
 import type { StorageExplorer as Explorer } from "../../../features/storage/useStorageExplorer";
 import type { IconName } from "../../ui/icons";
-import { Button, FloatingBar, IconTile, PageHeader, Pill, Segmented, Select, Spinner, type Tone } from "../../ui/components";
+import { Button, FloatingBar, IconTile, PageHeader, Pill, Segmented, Select, Spinner, Toast, useToast, type Tone } from "../../ui/components";
 import { formatGb, plural, sum } from "../../ui/format";
 import { detailFromHash, headingIdFor, hrefFor, tabFromHash } from "../../shell/routes";
 import { useRemoval } from "../../../features/removal/RemovalProvider";
 import { Picture } from "../../ui/Picture";
 import { ImagePreview, type PreviewImage } from "../../ui/ImagePreview";
 import { applyFilter, FilterBar, fileKind, fileKindChips, useListFilter, type ListFilterSpec } from "../../ui/ListFilter";
+import { ALL_LOCATIONS, filterByLocation, locationsOf } from "../../../features/files/locationFilter";
+import { fileBadge } from "../../../features/files/fileBadge";
 import { StorageExplorer } from "../storage/StorageExplorer";
 import "../storage/storage.css";
 import "./files.css";
@@ -64,6 +66,9 @@ const fileIcon: Record<FileCategory, IconName> = {
   other: "file",
 };
 
+const AGE_CAUTION =
+  "A file being old or large doesn’t mean you don’t need it. Check what it is before you send it to quarantine; nothing is deleted until you approve it.";
+
 const gb = (bytes: number) => bytes / 1e9;
 
 function size(item: { bytes: number; lowerBound?: boolean }): string {
@@ -103,6 +108,19 @@ const filterSpec: ListFilterSpec<FileItem> = {
   type: fileKind,
 };
 
+function DuplicatesNote() {
+  return (
+    <details className="v2-card files-matched">
+      <summary>How were these matched?</summary>
+      <div className="files-matched-body">
+        <p>Files match when they have the same size, the same first 64 KB, and then an identical whole-file SHA-256 content hash.</p>
+        <p>Files linked to the same data (hard links) count once. Symbolic links are skipped.</p>
+        <p>Kleari keeps the oldest copy by default, and you must keep at least one. Removal goes to quarantine, so you can restore it.</p>
+      </div>
+    </details>
+  );
+}
+
 /** `#files/large` (from the menu bar) names the Large & Old tab; other details are tab ids. */
 function toolFromHash(): Tool {
   return typeof window !== "undefined" && detailFromHash(window.location.hash) === "large" ? "largeOld" : tabFromHash(tools, "largeOld");
@@ -134,11 +152,19 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
   // The images seen large: a group's images and the one chosen.
   const [preview, setPreview] = useState<{ images: PreviewImage[]; start: number } | null>(null);
   const nowMs = Date.now();
+  const toast = useToast();
+  const [location, setLocation] = useState(ALL_LOCATIONS);
 
   const [filter, setFilter] = useListFilter(`files.${tool}`);
   const result = state.results[tool] ?? null;
   const meta = toolMeta[tool];
-  const groups = result?.groups ?? [];
+  const allGroups = result?.groups ?? [];
+  const locations = tool === "largeOld" ? locationsOf(allGroups.flatMap((group) => group.items)) : [];
+  // A remembered location the new search no longer has shows everything.
+  const activeLocation = locations.includes(location) ? location : ALL_LOCATIONS;
+  const groups = tool === "largeOld" && activeLocation !== ALL_LOCATIONS
+    ? allGroups.map((group) => ({ ...group, items: filterByLocation(group.items, activeLocation) })).filter((group) => group.items.length > 0)
+    : allGroups;
   const everything = groups.flatMap((group) => group.items);
   // Each group shows what matches, in the chosen order; a group with nothing left is hidden.
   // The type chips count every group, so each group is filtered against all of them.
@@ -179,6 +205,10 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
     );
   };
 
+  const reveal = (item: FileItem) => {
+    files.reveal(item.id).catch(() => toast.show("Couldn’t show it in Finder. It may have moved.", "warn"));
+  };
+
   const removePicked = () => {
     const ids = picked.map((item) => item.id);
     remove({
@@ -217,6 +247,12 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
           <div className="v2-row-text">
             <h2 id="files-tool" className="v2-card-title-sm">{meta.label}</h2>
             <span className="v2-card-note">{meta.what}</span>
+            {tool === "largeOld" && (
+              <>
+                <span className="v2-card-note">Looks in your home folder; skips Library, app packages, the Trash, hidden files and folders you excluded in Settings.</span>
+                <span className="v2-card-note">{AGE_CAUTION}</span>
+              </>
+            )}
             {result && (
               <span className="v2-card-note">
                 {plural(result.filesSeen, "item")} looked at{result.unreadable > 0 ? ` · ${plural(result.unreadable, "folder")} macOS didn’t let Kleari open` : ""}
@@ -259,6 +295,14 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
         </section>
         {(state.error || state.stopped) && <span role="status" className="v2-card-note">{state.error ?? "The search was stopped. Showing the last full result."}</span>}
         {folderNote && <span role="status" className="v2-card-note">{folderNote}</span>}
+        {!browsing && tool === "largeOld" && locations.length > 1 && (
+          <Select
+            label="Location"
+            value={activeLocation}
+            options={[{ value: ALL_LOCATIONS, label: "All locations" }, ...locations.map((value) => ({ value, label: value }))]}
+            onChange={setLocation}
+          />
+        )}
         {!browsing && groups.length > 0 && (
           <FilterBar label={`Filter ${meta.label}`} state={filter} onChange={setFilter} items={everything} spec={filterSpec} chips={fileKindChips} />
         )}
@@ -273,6 +317,7 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
             </section>
           ) : (
           <>
+          {tool === "duplicates" && <DuplicatesNote />}
           {running && !result && (
             <section className="v2-card files-empty" aria-label="Searching">
               <Spinner size={30} />
@@ -343,9 +388,19 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
                           {item.location} · {tool === "largeOld" && group.kind === "old" ? `opened ${age(item.openedMs ?? item.modifiedMs, nowMs)}` : `changed ${age(item.modifiedMs, nowMs)}`}
                         </span>
                       </span>
+                      <span className="files-trail">
+                      {(tool === "largeOld" || tool === "downloads") && !item.folder && fileBadge(item.name) !== null && (
+                        <Pill status="muted">{fileBadge(item.name)}</Pill>
+                      )}
                       <span className="v2-num files-size">{size(item)}</span>
+                      {(tool === "largeOld" || tool === "duplicates") && (
+                        <Button variant="soft" size="sm" aria-label={`Show ${item.name} in Finder`} onClick={() => reveal(item)}>
+                          Show in Finder
+                        </Button>
+                      )}
                       <span className="files-pill">
                         {kept ? <Pill status="ok">Keep</Pill> : !item.selectable ? <Pill status="muted">Kept as is</Pill> : null}
+                      </span>
                       </span>
                     </li>
                   );
@@ -363,6 +418,7 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
         <FloatingBar>
           <div className="v2-float-text">
             <span role="status" className="v2-float-title">{picked.length > 0 ? `${picked.length} chosen · ${tool === "duplicates" ? "up to " : ""}${formatGb(gb(sum(picked, (item) => item.bytes)))}` : "Nothing chosen"}</span>
+            {tool === "largeOld" && <span className="v2-float-sub">{AGE_CAUTION}</span>}
             <span className="v2-float-sub">You'll see exactly what will go before anything moves, and it goes to quarantine, so you can put it back.</span>
           </div>
           <div className="v2-float-actions">
@@ -374,6 +430,7 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
         </FloatingBar>
       )}
 
+      <Toast message={toast.message} />
       {preview && <ImagePreview source="files" images={preview.images} start={preview.start} onClose={() => setPreview(null)} />}
     </>
   );

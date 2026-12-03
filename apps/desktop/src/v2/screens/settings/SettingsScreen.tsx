@@ -185,7 +185,7 @@ function scheduleTime(ms: number): string {
 
 /** Where the schedule stands, under its controls. */
 export function scheduleNote(schedule: ScanSchedule | undefined, status: ScheduleStatus | undefined): string {
-  const runs = "Scheduled scans only read, and run while Kleari is open or in the menu bar; Open at login keeps them going after a restart. A time missed meanwhile runs once when Kleari is next open.";
+  const runs = "Scheduled scans run while Kleari is open or in the menu bar; Open at login keeps them going after a restart. A time missed meanwhile runs once when Kleari is next open. Scheduled scans only read. They never move or delete anything; you review the findings in Smart Scan and approve each action.";
   if (!schedule || schedule.frequency === "off" || !status) {
     return runs;
   }

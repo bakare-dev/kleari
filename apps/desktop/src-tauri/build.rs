@@ -82,6 +82,8 @@ fn main() {
             "cancel_files_scan",
             "prepare_files_removal",
             "open_found_folder",
+            "reveal_files_item",
+            "get_scan_change",
             "get_maintenance_info",
             "run_maintenance_task",
             "prepare_launch_agent_removal",

@@ -210,6 +210,13 @@ impl FilesState {
             .map(|item| item.chosen.path.clone())
     }
 
+    /// The path of a found item that is still there, to show in Finder. `None` for an ID no
+    /// scan produced and for something that has since gone.
+    pub fn existing_path(&self, id: &str) -> Option<PathBuf> {
+        let path = self.path(id)?;
+        path.symlink_metadata().is_ok().then_some(path)
+    }
+
     /// A found folder's path and identity, to open it in the Browse view.
     pub fn folder(&self, id: &str) -> Option<(PathBuf, FileStat)> {
         lock(&self.found)
