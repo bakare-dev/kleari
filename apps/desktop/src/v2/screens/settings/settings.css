@@ -116,6 +116,11 @@
   border-top: 0;
 }
 
+/* The first-run guide's permission rows inside a card: no rule above the first. */
+.set-card .setup-step:first-child {
+  border-top: 0;
+}
+
 .set-row-label {
   display: flex;
   align-items: center;

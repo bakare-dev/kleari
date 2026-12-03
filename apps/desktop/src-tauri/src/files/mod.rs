@@ -226,7 +226,8 @@ impl FilesState {
     }
 
     /// What `ids` stand for, ready for the review. In a group where one copy must be kept, if
-    /// every member was asked for, the group's first (the one the page marks Keep) is held back.
+    /// every member was asked for, the group's first (the default to keep) is held back. The
+    /// page may mark another member as kept; it then never asks for every member.
     pub fn chosen(&self, ids: &[String]) -> Vec<Chosen> {
         let found = lock(&self.found);
         let asked: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();

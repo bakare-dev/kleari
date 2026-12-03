@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Glyph, type IconName } from "../../ui/icons";
 import { Button, IconTile, Modal, PageHeader, ScrollBody, Segmented, Select, Stepper, Switch, Toast, useToast, type Status, type Tone } from "../../ui/components";
-import { detailFromHash, headingIdFor } from "../../shell/routes";
+import { detailFromHash, headingIdFor, navigate } from "../../shell/routes";
+import { Permissions } from "./Permissions";
 import type { AppearancePreference, AppearanceStorageStatus } from "../../../features/settings/appearance";
 import type { AccessFolder, FolderSource, LoginItem, NotificationAccess, Preferences, ScanSchedule, ScheduleFrequency, ScheduleStatus, SettingsState, Uninstalled } from "../../../contracts/settings";
 import type { ScanMode } from "../../../contracts/cleanup";
@@ -27,7 +28,7 @@ type Dialog =
   | { kind: "held"; message: string }
   | { kind: "uninstalled"; uninstalled: Uninstalled; quitProblem?: string };
 
-type Section = "general" | "scanning" | "access" | "quarantine" | "notifications" | "privacy" | "about";
+type Section = "general" | "scanning" | "access" | "permissions" | "quarantine" | "notifications" | "privacy" | "about";
 
 /** What a change came to: `null` when it took effect, otherwise what to tell the user. */
 type Change = Promise<string | null>;
@@ -68,6 +69,7 @@ export const sections: readonly { id: Section; label: string; blurb: string; ton
   { id: "general", label: "General", blurb: "Startup, appearance and the default scan", tone: "gray", icon: "gear" },
   { id: "scanning", label: "Scanning", blurb: "What Kleari leaves out of its findings", tone: "blue", icon: "search" },
   { id: "access", label: "Folders and access", blurb: "Folders Kleari may read", tone: "teal", icon: "folder" },
+  { id: "permissions", label: "Permissions and privacy", blurb: "What macOS lets Kleari use, and where to change it", tone: "violet", icon: "lock" },
   { id: "quarantine", label: "Quarantine", blurb: "Where moved items wait until you decide", tone: "orange", icon: "quarantine" },
   { id: "notifications", label: "Notifications", blurb: "When Kleari lets you know", tone: "red", icon: "bell" },
   { id: "privacy", label: "Privacy and safety", blurb: "What stays on this Mac, the activity log and built-in rules", tone: "green", icon: "shield" },
@@ -677,6 +679,21 @@ export function SettingsScreen(props: SettingsScreenProps) {
                 {state && !state.fullDiskAccess && (
                   <div className="set-steps"><AccessSteps kind="fullDiskAccess" compact /></div>
                 )}
+              </Group>
+            </>
+          )}
+
+          {section === "permissions" && (
+            <>
+              <Group title="macOS permissions" note="Everything is optional. Nothing is requested unless you press its button.">
+                {state ? <Permissions state={state} onOpenAtLogin={props.onOpenAtLogin} /> : <Row label={props.error ? "Permissions couldn’t be read" : "Reading permissions…"} control={null} />}
+              </Group>
+              <Group title="Login items and background items" note="Kleari shows what it can read and links to the macOS controls. It cannot change other apps’ permissions or settings.">
+                <Row
+                  label="See them on the System page"
+                  sub="Launch agents and daemons, with a link to Login Items in System Settings"
+                  control={<Button variant="soft" size="sm" onClick={() => navigate("system")}>Open System</Button>}
+                />
               </Group>
             </>
           )}

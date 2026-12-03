@@ -350,6 +350,43 @@ fn images_that_look_alike_are_grouped_and_the_largest_is_kept() {
 }
 
 #[test]
+fn a_chosen_keeper_is_not_overridden_and_one_of_a_group_is_never_sent() {
+    let home = Home::new("keeper");
+    let largest = home.write("Pictures/a.jpg", &[1; 90_000]);
+    let other = home.write("Pictures/b.jpg", &[2; 60_000]);
+    let state = FilesState::default();
+    let mut found = HashMap::new();
+    let mut ctx = Ctx {
+        home: &home.0,
+        now_ms: now_ms(),
+        found: &mut found,
+    };
+    // A group of similar images as a scan records it, without needing macOS to decode them.
+    let ids: Vec<String> = [(&largest, true), (&other, false)]
+        .into_iter()
+        .map(|(path, keeper)| {
+            let (folder, _) = open_absolute(path.parent().expect("parent")).expect("folder");
+            let name = CString::new(path.file_name().expect("name").as_bytes()).expect("name");
+            let stat = folder.stat_child(&name).expect("stat");
+            ctx.item(path, &stat, file_measured(&stat), Some(("group", keeper)))
+                .id
+        })
+        .collect();
+    state.finish(Some(found));
+
+    // Keeping the second and sending the default keeper: it goes, as asked.
+    let chosen = state.chosen(&ids[..1]);
+    assert_eq!(chosen.len(), 1);
+    assert_eq!(chosen[0].path, largest);
+    // Sending every member still holds one back.
+    let chosen = state.chosen(&ids);
+    assert_eq!(chosen.len(), 1);
+    assert_eq!(chosen[0].path, other);
+    // Any of them can be shown in Finder.
+    assert!(ids.iter().all(|id| state.existing_path(id).is_some()));
+}
+
+#[test]
 fn only_the_menus_options_are_accepted() {
     assert!(options().valid());
     assert!(!Options {

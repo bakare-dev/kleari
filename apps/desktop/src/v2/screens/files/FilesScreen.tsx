@@ -13,6 +13,7 @@ import { ImagePreview, type PreviewImage } from "../../ui/ImagePreview";
 import { applyFilter, FilterBar, fileKind, fileKindChips, useListFilter, type ListFilterSpec } from "../../ui/ListFilter";
 import { ALL_LOCATIONS, filterByLocation, locationsOf } from "../../../features/files/locationFilter";
 import { fileBadge } from "../../../features/files/fileBadge";
+import { allButKept, chooseKeeper, gainOf, isChoosable, isKept, type Keepers } from "../../../features/files/keeper";
 import { StorageExplorer } from "../storage/StorageExplorer";
 import "../storage/storage.css";
 import "./files.css";
@@ -90,14 +91,12 @@ function age(ms: number | null, nowMs: number): string {
   return months < 24 ? `${plural(months, "month")} ago` : `${Math.floor(days / 365)} years ago`;
 }
 
-/** In a group of copies or look-alikes, the first item is kept and can't be chosen. */
+const SIMILAR_NOTE =
+  "Kleari never edits your photos. It removes only the ones you approve, to quarantine or permanently, as you choose. Similar means they look alike, not that they are the same.";
+
+/** In a group of copies or look-alikes, one item is kept and can't be chosen. */
 function keeps(group: FileGroup): boolean {
   return group.kind === "copies" || group.kind === "similar";
-}
-
-/** The item a group keeps: its first as found, whatever order it is shown in. */
-function isKept(group: FileGroup, item: FileItem): boolean {
-  return keeps(group) && group.items[0]?.id === item.id;
 }
 
 const filterSpec: ListFilterSpec<FileItem> = {
@@ -149,6 +148,8 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
   const [folderNote, setFolderNote] = useState<string | null>(null);
   const [options, setOptions] = useState<FilesOptions>({ largeMinMb: 500, oldDays: 180 });
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
+  // The similar image you chose to keep, by group; a new search starts from the largest again.
+  const [keepers, setKeepers] = useState<Keepers>(new Map());
   // The images seen large: a group's images and the one chosen.
   const [preview, setPreview] = useState<{ images: PreviewImage[]; start: number } | null>(null);
   const nowMs = Date.now();
@@ -169,8 +170,7 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
   // Each group shows what matches, in the chosen order; a group with nothing left is hidden.
   // The type chips count every group, so each group is filtered against all of them.
   const shownGroups = groups.map((group) => ({ group, items: applyFilter(group.items, filter, filterSpec, everything) })).filter((shown) => shown.items.length > 0);
-  const choosable = (group: FileGroup, item: FileItem) => item.selectable && !isKept(group, item);
-  const picked = groups.flatMap((group) => group.items.filter((item) => choosable(group, item) && selection.has(item.id)));
+  const picked = groups.flatMap((group) => group.items.filter((item) => isChoosable(group, item, keepers) && selection.has(item.id)));
   const running = state.running === tool;
 
   const toggle = (id: string) => {
@@ -183,10 +183,14 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
     setSelection(next);
   };
 
-  /** Chooses everything shown but the copy each group keeps. */
-  const chooseAllButKept = () => {
-    const ids = shownGroups.flatMap(({ group, items }) => items.filter((item) => choosable(group, item)).map((item) => item.id));
-    setSelection(new Set(ids));
+  /** Chooses everything shown but the one each group keeps. */
+  const chooseAllButKept = () => setSelection(new Set(allButKept(shownGroups, keepers)));
+
+  const keepInstead = (group: FileGroup, item: FileItem) => {
+    const next = chooseKeeper(keepers, selection, group, item.id);
+    setKeepers(next.keepers);
+    setSelection(next.selection);
+    toast.show(`Keeping “${item.name}”.`);
   };
 
   const openFolder = (item: FileItem) => {
@@ -247,6 +251,7 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
           <div className="v2-row-text">
             <h2 id="files-tool" className="v2-card-title-sm">{meta.label}</h2>
             <span className="v2-card-note">{meta.what}</span>
+            {tool === "similar" && <span className="v2-card-note">{SIMILAR_NOTE}</span>}
             {tool === "largeOld" && (
               <>
                 <span className="v2-card-note">Looks in your home folder; skips Library, app packages, the Trash, hidden files and folders you excluded in Settings.</span>
@@ -346,13 +351,13 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
                   {group.detail && <span className="v2-row-sub">{group.detail}</span>}
                 </span>
                 <span className="v2-num v2-muted">
-                  {group.kind === "copies" ? `up to ${formatGb(gb(group.reclaimable))} to gain` : keeps(group) ? `${formatGb(gb(group.reclaimable))} to gain` : formatGb(gb(group.bytes))}
+                  {group.kind === "copies" ? `up to ${formatGb(gb(group.reclaimable))} to gain` : keeps(group) ? `${formatGb(gb(gainOf(group, keepers)))} to gain` : formatGb(gb(group.bytes))}
                 </span>
               </div>
               <ul className="files-rows">
                 {items.map((item) => {
-                  const can = choosable(group, item);
-                  const kept = isKept(group, item);
+                  const can = isChoosable(group, item, keepers);
+                  const kept = isKept(group, item, keepers);
                   return (
                     <li key={item.id}>
                       <input type="checkbox" aria-label={`Choose ${item.name}`} checked={can && selection.has(item.id)} disabled={!can} onChange={() => toggle(item.id)} style={{ opacity: can ? 1 : 0.4 }} />
@@ -370,7 +375,7 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
                               id: entry.id,
                               name: entry.name,
                               detail: `${entry.location} · ${size(entry)}`,
-                              note: isKept(group, entry) ? "Keep" : undefined,
+                              note: isKept(group, entry, keepers) ? "Keep" : undefined,
                             })),
                             start: Math.max(0, images.findIndex((entry) => entry.id === item.id)),
                           });
@@ -393,8 +398,22 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
                         <Pill status="muted">{fileBadge(item.name)}</Pill>
                       )}
                       <span className="v2-num files-size">{size(item)}</span>
-                      {(tool === "largeOld" || tool === "duplicates") && (
-                        <Button variant="soft" size="sm" aria-label={`Show ${item.name} in Finder`} onClick={() => reveal(item)}>
+                      {group.kind === "similar" && !kept && (
+                        <Button
+                          variant="soft"
+                          size="sm"
+                          aria-label={`Keep ${item.name} instead`}
+                          onClick={(event) => {
+                            // This button goes away once chosen: leave focus on its row.
+                            event.currentTarget.closest("li")?.querySelector<HTMLButtonElement>("[data-reveal]")?.focus();
+                            keepInstead(group, item);
+                          }}
+                        >
+                          Keep this one instead
+                        </Button>
+                      )}
+                      {(tool === "largeOld" || tool === "duplicates" || tool === "similar") && (
+                        <Button variant="soft" size="sm" data-reveal aria-label={`Show ${item.name} in Finder`} onClick={() => reveal(item)}>
                           Show in Finder
                         </Button>
                       )}

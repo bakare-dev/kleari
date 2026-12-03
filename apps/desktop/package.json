@@ -16,7 +16,7 @@
     "notices": "node scripts/third-party-notices.mjs",
     "check:notices": "node scripts/third-party-notices.mjs --check",
     "test:notices": "node --test scripts/third-party-notices.test.mjs",
-    "test:ui": "node --experimental-strip-types --test scripts/dashboard-search.test.mjs scripts/list-filter.test.mjs scripts/popover-status.test.mjs scripts/deep-links.test.mjs scripts/storage-watch.test.mjs scripts/quick-actions.test.mjs scripts/popover-recommendations.test.mjs scripts/popover-quick-actions.test.mjs scripts/popover-layout.test.mjs scripts/menubar-settings.test.mjs scripts/permission-rows.test.mjs scripts/cleanup-copy.test.mjs scripts/treemap.test.mjs scripts/scan-note.test.mjs scripts/leftover-groups.test.mjs scripts/scan-change.test.mjs scripts/files-helpers.test.mjs scripts/project-signal.test.mjs scripts/developer-entry.test.mjs"
+    "test:ui": "node --experimental-strip-types --test scripts/dashboard-search.test.mjs scripts/list-filter.test.mjs scripts/popover-status.test.mjs scripts/deep-links.test.mjs scripts/storage-watch.test.mjs scripts/quick-actions.test.mjs scripts/popover-recommendations.test.mjs scripts/popover-quick-actions.test.mjs scripts/popover-layout.test.mjs scripts/menubar-settings.test.mjs scripts/permission-rows.test.mjs scripts/cleanup-copy.test.mjs scripts/treemap.test.mjs scripts/scan-note.test.mjs scripts/leftover-groups.test.mjs scripts/scan-change.test.mjs scripts/files-helpers.test.mjs scripts/project-signal.test.mjs scripts/developer-entry.test.mjs scripts/system-explanations.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.8.0",

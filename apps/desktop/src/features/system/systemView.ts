@@ -23,6 +23,7 @@ import type {
   SystemView,
 } from "../../v2/screens/system/SystemScreen";
 import type { Status, Tone } from "../../v2/ui/components";
+import { memoryPressureExplanation, thermalStateExplanation } from "./explanations";
 
 /** A request's state: never loaded, loaded, or failed (keeping the last good value). */
 export type Loadable<T> =
@@ -175,6 +176,7 @@ export function buildGauges(state: Loadable<SystemActivity>, details: Loadable<S
         pill: pressure ? pressureText[pressure].label : "Pressure not reported",
         status: pressure ? pressureText[pressure].status : "muted",
         aria: `Memory ${Math.round((memory.usedBytes / memory.totalBytes) * 100)} percent used`,
+        explanation: memoryPressureExplanation(pressure),
       }
     : unavailableGauge("Memory", "green", missing(state, reasonOf(activity?.memory)));
 
@@ -247,7 +249,10 @@ export function buildGauges(state: Loadable<SystemActivity>, details: Loadable<S
           }
         : unavailableGauge("Temperature", "teal", missing(state, reasonOf(activity?.thermalState)));
 
-  return [cpuGauge, memoryGauge, batteryGauge, thermalGauge];
+  // The same explanation whichever sensor the gauge shows; none without a reading.
+  const explainedThermalGauge: GaugeView = thermal ? { ...thermalGauge, explanation: thermalStateExplanation(thermal) } : thermalGauge;
+
+  return [cpuGauge, memoryGauge, batteryGauge, explainedThermalGauge];
 }
 
 function batteryLines(state: "charging" | "charged" | "notCharging" | "discharging", minutes: number | null): { value: string; sub: string } {

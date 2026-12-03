@@ -38,6 +38,8 @@ export interface GaugeView {
   pill: string;
   status: Status;
   aria: string;
+  /** What the reading's level means and what a person can do; absent without a reading. */
+  explanation?: string;
 }
 
 export interface ChartSeriesView {
@@ -204,6 +206,7 @@ export function SystemScreen({ view, paused, onTogglePause, onOpenSettings }: Sy
                   <span className="sys-gauge-sub">{gauge.sub}</span>
                 </span>
               </div>
+              {gauge.explanation && <span className="sys-gauge-sub">{gauge.explanation}</span>}
             </div>
           ))}
         </section>
