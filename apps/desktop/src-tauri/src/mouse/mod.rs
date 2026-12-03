@@ -11,6 +11,9 @@ pub mod devices;
 // Only the macOS event tap drives it; on other targets (Linux CI) only its tests do.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub mod engine;
+// Only the macOS event tap drives it; on other targets only its tests do.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub mod failopen;
 pub mod keylock;
 pub mod probe;
 pub mod recorder;
@@ -98,6 +101,11 @@ pub struct MouseState {
     /// A retry is scheduled (`retry`); one chain at a time.
     #[cfg(target_os = "macos")]
     deferred: AtomicBool,
+    /// The tap was torn down because it timed out repeatedly or macOS switched it off: it stays
+    /// off (input is never held up again) until the Mouse settings are turned off, or Kleari
+    /// restarts.
+    #[cfg(target_os = "macos")]
+    tripped: Arc<AtomicBool>,
 }
 
 /// How soon a change waiting for held buttons is tried again.
@@ -123,6 +131,25 @@ impl MouseState {
             let _ = app;
             self.publish(settings);
             (false, access())
+        }
+    }
+
+    /// Stops the tap now and keeps it off (any later refresh leaves it off): for an uninstall
+    /// or quit, where nothing may be left holding input. Skips the wait for held buttons that a
+    /// settings change makes. `false` if the tap's thread hadn't finished in time.
+    #[cfg(target_os = "macos")]
+    fn shutdown(&self) -> bool {
+        self.tripped.store(true, Ordering::Relaxed);
+        let mut tap = self.tap.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(handle) = tap.take() else {
+            return true;
+        };
+        handle.let_go();
+        if handle.stop() {
+            true
+        } else {
+            *tap = Some(handle);
+            false
         }
     }
 
@@ -162,7 +189,11 @@ impl MouseState {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let wanted = settings.enabled && access == Access::Allowed;
+        if !settings.enabled {
+            self.tripped.store(false, Ordering::Relaxed);
+        }
+        let wanted =
+            settings.enabled && access == Access::Allowed && !self.tripped.load(Ordering::Relaxed);
         // Not wanted (off, or macOS no longer allows it): the tap, while it lasts, changes
         // nothing, and only pairs held presses with their release.
         settings.enabled = wanted;
@@ -212,7 +243,11 @@ impl MouseState {
         // in effect again (from another thread: this one would wait for the tap to finish).
         // `false` if that thread couldn't start; the tap then asks again at its next wake.
         let revoked_app = app.clone();
-        let revoked = move || {
+        let tripped = Arc::clone(&self.tripped);
+        let revoked = move |reason: failopen::GiveUp| {
+            if reason != failopen::GiveUp::AccessibilityLost {
+                tripped.store(true, Ordering::Relaxed);
+            }
             let app = revoked_app.clone();
             std::thread::Builder::new()
                 .name("kleari-mouse-revoked".to_owned())
@@ -291,6 +326,33 @@ pub fn start(app: &AppHandle) {
     let _ = refresh(app);
     // The button finder's in-app monitor; silent until the Mouse page listens.
     probe::install(app.clone());
+}
+
+/// Lets go of all input, in this order: the keyboard lock, a shortcut recording (which turns
+/// macOS's system shortcuts back on), then the mouse tap, which stays off. Used before an
+/// uninstall touches anything and when Kleari quits. Each step is bounded; nothing here waits
+/// forever, and `false` says one step didn't finish in time.
+pub fn release_input(app: &AppHandle) -> bool {
+    const LIMIT: std::time::Duration = std::time::Duration::from_millis(500);
+    let lock_released = keylock::stop_and_wait(LIMIT);
+    let recording_released = recorder::stop_and_wait(LIMIT);
+    #[cfg(target_os = "macos")]
+    let tap_stopped = app.state::<MouseState>().shutdown();
+    #[cfg(not(target_os = "macos"))]
+    let tap_stopped = {
+        let _ = app;
+        true
+    };
+    let released = tap_stopped && lock_released && recording_released;
+    crate::log::note(
+        "mouse",
+        if released {
+            "input released: lock, recording and tap stopped"
+        } else {
+            "input release incomplete; a step did not finish in time"
+        },
+    );
+    released
 }
 
 /// How starting a shortcut recording went.

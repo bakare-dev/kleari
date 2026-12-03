@@ -6,6 +6,14 @@ All notable user-facing changes to Kleari are documented here. This file follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Uninstall:** Settings › Uninstall no longer leaves the keyboard and clicks frozen. It now
+  first stops the keyboard lock, shortcut recording and the Mouse event tap, and stops
+  without changing anything if it can't.
+- **Mouse:** after macOS times out the Mouse event tap, Kleari no longer re-arms it forever;
+  it stays off so your input keeps working.
+
 ## [1.0.0] - 2026-11-18
 
 ### Changed

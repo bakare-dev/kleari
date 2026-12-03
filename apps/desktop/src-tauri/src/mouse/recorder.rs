@@ -118,6 +118,21 @@ pub fn stop(number: u64) {
     let _ = CURRENT.compare_exchange(number, number + 1, Ordering::Relaxed, Ordering::Relaxed);
 }
 
+/// Ends the recording running now (whichever it is) and waits up to `limit` for its thread to
+/// give the keyboard back and turn the system shortcuts on again: before an uninstall or quit
+/// takes the process away under it. `false` if its thread hadn't finished by then.
+pub fn stop_and_wait(limit: std::time::Duration) -> bool {
+    let running = RUNNING.load(Ordering::Relaxed);
+    if running != 0 {
+        stop(running);
+    }
+    let started = std::time::Instant::now();
+    while RUNNING.load(Ordering::Relaxed) != 0 && started.elapsed() < limit {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    RUNNING.load(Ordering::Relaxed) == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(
     tag = "kind",

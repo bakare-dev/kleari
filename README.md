@@ -45,6 +45,10 @@ Get the latest DMG from [Releases](https://github.com/bakare-dev/kleari/releases
 releases are marked **Latest**; betas are pre-releases. Kleari updates itself from there, and
 Settings › About › **Beta updates** chooses whether you also get betas.
 
+**Uninstalling on 1.0.0:** quit Kleari from the menu bar or turn the Mouse settings off
+first, then uninstall; a bug in 1.0.0 can freeze input otherwise. Details in the
+[install guide](docs/install.md#uninstalling-on-100).
+
 ## Privacy and security
 
 Everything Kleari reads stays on your Mac. It goes online only to check Kleari's own GitHub

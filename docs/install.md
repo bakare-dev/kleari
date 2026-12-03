@@ -132,6 +132,16 @@ Kleari stays where it is until a newer stable release comes out.
 3. If it says macOS couldn't clear the permissions, run the command it shows in Terminal:
    `tccutil reset All dev.kleari.app`. Then choose **Quit Kleari**.
 
+### Uninstalling on 1.0.0
+
+Kleari 1.0.0 has a bug: Uninstall can run while the Mouse event tap (or a keyboard lock) is
+still active, so the keyboard and clicks freeze while the pointer still moves. Before
+uninstalling, quit Kleari from the menu bar or turn the Mouse settings off, then uninstall.
+If input freezes, wait, force-quit Kleari from another device over SSH, or hold the power
+button to log out or restart. Fixed in 1.1.0, where uninstall first stops the keyboard lock,
+shortcut recording and mouse tap, and refuses if it can't. Updates are never forced; Kleari
+offers 1.1.0 in Settings › About.
+
 As Kleari quits, macOS may write `~/Library/WebKit/dev.kleari.app` once more (it holds
 only the light/dark choice); move it to the Trash too if you want nothing left.
 

@@ -57,13 +57,15 @@ pub fn stop() {
 }
 
 /// `stop`, then waits up to `limit` for the lock's thread to let the keyboard go and turn the
-/// system shortcuts back on: at quit, before the process ends under it.
-pub fn stop_and_wait(limit: Duration) {
+/// system shortcuts back on: at quit, before the process ends under it. `false` if it hadn't
+/// finished by then.
+pub fn stop_and_wait(limit: Duration) -> bool {
     stop();
     let started = std::time::Instant::now();
     while RUNNING.load(Ordering::Relaxed) != 0 && started.elapsed() < limit {
         std::thread::sleep(Duration::from_millis(10));
     }
+    RUNNING.load(Ordering::Relaxed) == 0
 }
 
 /// Where the lock stands, for a page that opens while it runs.

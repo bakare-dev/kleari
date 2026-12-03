@@ -246,7 +246,7 @@ pub fn run() {
             // system shortcuts back on before the process ends (a crash leaves that to the
             // next launch).
             if let tauri::RunEvent::Exit = _event {
-                mouse::keylock::stop_and_wait(std::time::Duration::from_millis(500));
+                mouse::release_input(_app);
                 log::note("kleari", "quit");
             }
         });

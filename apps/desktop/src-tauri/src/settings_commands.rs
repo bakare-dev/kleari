@@ -370,8 +370,8 @@ fn quarantine_holds_items(history: &History) -> bool {
 /// Uninstalls Kleari: tries to turn off Open at login (reported if macOS keeps it), then moves the app and everything it keeps on
 /// this Mac to the Trash. Refused while quarantine holds anything (those are the user's
 /// files) or another operation runs, and outside an installed Kleari.app: a development build
-/// shares the installed app's data, and has no app of its own to remove. The app keeps running
-/// until `quit_kleari`.
+/// shares the installed app's data, and has no app of its own to remove. Input is let go of
+/// first (`mouse::release_input`). The app keeps running until `quit_kleari`.
 #[tauri::command]
 pub async fn uninstall_kleari(
     app: AppHandle,
@@ -391,6 +391,14 @@ pub async fn uninstall_kleari(
         }
         let home = storage::home_dir()
             .ok_or_else(|| CommandError::from(CommandErrorCode::UninstallFailed))?;
+        // First of all, before any permission is reset or file moved: let go of the keyboard
+        // lock, any shortcut recording and the mouse tap, so nothing is left holding input
+        // while macOS's permissions and Kleari's own files change under it. If that can't be
+        // confirmed, nothing is touched.
+        if !crate::mouse::release_input(&app) {
+            crate::log::note("uninstall", "refused: input could not be released first");
+            return Err(CommandErrorCode::UninstallFailed.into());
+        }
         // A refusal doesn't stop the uninstall; it is reported, so you can remove the item in
         // System Settings › General › Login Items.
         let login_item_kept = if matches!(
@@ -431,6 +439,9 @@ pub async fn uninstall_kleari(
         // The app itself goes last, after its data.
         locations.push(bundle);
         let mut done = crate::uninstall::move_to_trash(&locations, Some(&home));
+        // The log folder was among what moved; this line goes to its copy in the Trash.
+        crate::log::note_number("uninstall", "moved to Trash", done.moved.len() as i64);
+        crate::log::note_number("uninstall", "could not move", done.failed.len() as i64);
         done.login_item_kept = login_item_kept;
         done.permissions_reset = permissions_reset;
         Ok(done)
