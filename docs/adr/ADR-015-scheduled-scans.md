@@ -24,8 +24,9 @@
       Kleari wasn't running or the Mac slept are caught up once, not once each;
     - the record is written before the scan, so a failing scan isn't retried every minute.
   - **Never in the way.** A check waits (and tries again a minute later) while a scan or a
-    quarantine move, restore or delete runs, and while a scheduled scan runs none of those can
-    start, so nothing moves under it. If the settings can't be read, nothing runs.
+    quarantine move, restore or delete runs. While any Cleanup scan runs, yours or a scheduled
+    one, none of those can start, so nothing moves under it. If the settings can't be read,
+    nothing runs.
   - **The scan** is the same code as a Cleanup scan (`cleanup_commands::run_scan`): read-only,
     the same exclusions and preferences, only folders already granted or added. It never asks
     for folder access, so no macOS prompt appears unannounced. Its findings replace the review

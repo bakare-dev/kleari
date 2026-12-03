@@ -403,6 +403,10 @@ impl CleanupState {
         *lock(&self.active) = None;
     }
 
+    pub fn is_scanning(&self) -> bool {
+        lock(&self.active).is_some()
+    }
+
     pub fn cancel_scan(&self) {
         if let Some(cancel) = &*lock(&self.active) {
             cancel.store(true, Ordering::Relaxed);

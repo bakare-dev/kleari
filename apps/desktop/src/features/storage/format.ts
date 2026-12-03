@@ -17,7 +17,7 @@ export const storageErrorText: Record<StorageErrorKind, string> = {
   cleanupUnavailable: "Kleari couldn't check which apps are open, so nothing was moved. Try again.",
   cleanupScanInProgress: "A Cleanup scan is already running.",
   cleanupScanFailed: "The scan couldn't finish. Nothing was changed.",
-  operationInProgress: "A move, restore, delete or scheduled scan is still running. Wait for it to finish.",
+  operationInProgress: "A move, restore, delete or Cleanup scan is still running. Wait for it to finish.",
   historyUnavailable: "Kleari's history (which also holds the folders you excluded) can't be read or written, so this didn't go ahead. Nothing was changed.",
   revealFailed: "Finder couldn't show that item. It may have moved since.",
   menuBarUnavailable: "macOS didn't show Kleari in the menu bar, so that setting wasn't changed. Try again.",

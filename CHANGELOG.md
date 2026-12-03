@@ -29,7 +29,7 @@ All notable user-facing changes to Kleari are documented here. This file follows
 
 ### Changed
 
-- A move, restore or delete can no longer start while a scheduled scan is running; Kleari asks you to wait for it to finish.
+- A Cleanup scan, yours or a scheduled one, and a move, restore or delete no longer run at the same time; Kleari asks you to wait for the one already running.
 - **Smart Scan.** The Cleanup page's guided scan is now called Smart Scan. Findings show how confident Kleari is about what each item is, and a folder and the files inside it are counted once, not twice.
 - Opening the menu-bar popover no longer measures the Trash or looks through your apps; it reads only what it shows. Readings shared between the popover and the windows are sampled once, not repeatedly.
 - **New look: the Kleari K.** A new app icon, a one-colour menu-bar icon that follows light and dark menu bars, and the K beside the Kleari name in the sidebar, setup and menu-bar popover. The tagline is now "Your Mac. Understood. Optimised."
