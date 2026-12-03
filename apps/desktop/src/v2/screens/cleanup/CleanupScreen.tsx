@@ -4,6 +4,7 @@ import { Button, Dot, IconTile, LinkButton, Modal, PageHeader, Pill, ScrollBody,
 import { formatGb, plural } from "../../ui/format";
 import { headingIdFor, hrefFor, navigate } from "../../shell/routes";
 import { CleanupSteps } from "./CleanupSteps";
+import { isQuickScanHash, shouldStartQuickScan } from "./quickScan";
 import {
   type CleanupScanState,
   type FolderAccess,
@@ -318,6 +319,27 @@ export function CleanupScreen(props: CleanupScreenProps) {
   const [selectedMode, setSelectedMode] = useState<ScanMode>(props.preset?.mode ?? scan.mode);
   const [grant, setGrant] = useState<{ folder: ScopeFolder; step: GrantStep } | null>(null);
   const toast = useToast();
+
+  // `#cleanup/quick` (the menu bar's Quick Scan) starts one Standard scan, then the hash becomes
+  // `#cleanup` so a reload or Back never starts another. The latest props are read when it fires.
+  const latest = useRef(props);
+  latest.current = props;
+  useEffect(() => {
+    const quickScan = () => {
+      const current = latest.current;
+      const hash = window.location.hash;
+      if (!isQuickScanHash(hash)) {
+        return;
+      }
+      window.history.replaceState(null, "", hrefFor("cleanup"));
+      if (shouldStartQuickScan(hash, current.scan.phase)) {
+        current.onStart("standard", current.options);
+      }
+    };
+    quickScan();
+    window.addEventListener("hashchange", quickScan);
+    return () => window.removeEventListener("hashchange", quickScan);
+  }, []);
 
   // While a scan runs or its results are shown, the card describes that scan's mode.
   const modeId: ScanMode = scan.phase === "idle" ? selectedMode : scan.mode;

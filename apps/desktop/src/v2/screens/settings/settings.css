@@ -196,3 +196,9 @@
 .set-steps {
   padding: 4px 14px 12px;
 }
+
+.set-error {
+  margin: 0;
+  padding: 8px 14px 12px;
+  color: var(--mp-danger-text);
+}

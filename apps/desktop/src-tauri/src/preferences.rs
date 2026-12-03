@@ -69,6 +69,20 @@ pub struct Preferences {
     /// is none. Shown again when the notice's version goes up.
     #[serde(default)]
     pub disclaimer_seen: u32,
+    /// Storage Watch: the startup disk needs attention below this many GB free.
+    #[serde(default = "default_attention_gb")]
+    pub storage_attention_gb: u32,
+    /// Storage Watch: the startup disk is critical below this many GB free.
+    #[serde(default = "default_critical_gb")]
+    pub storage_critical_gb: u32,
+}
+
+const fn default_attention_gb() -> u32 {
+    20
+}
+
+const fn default_critical_gb() -> u32 {
+    10
 }
 
 const fn on() -> bool {
@@ -151,6 +165,8 @@ impl Default for Preferences {
             notify_reminders: Some(false),
             setup_done: false,
             disclaimer_seen: 0,
+            storage_attention_gb: default_attention_gb(),
+            storage_critical_gb: default_critical_gb(),
         }
     }
 }
@@ -195,7 +211,7 @@ impl Preferences {
     }
 
     /// Only the values the Settings page offers: sizes in steps of 10 MB up to 500, up to 90
-    /// days, up to 100 GB, and activity kept for 30 to 360 days in steps of 30, or a year.
+    /// days, up to 100 GB, Storage Watch limits of 1 to 1000 GB (critical below attention), and activity kept for 30 to 360 days in steps of 30, or a year.
     pub fn valid(&self) -> bool {
         let retention = self.retention_days == 365
             || (30..=360).contains(&self.retention_days) && self.retention_days.is_multiple_of(30);
@@ -206,6 +222,9 @@ impl Preferences {
             && self.skip_recent_days <= 90
             && self.quarantine_reminder_gb <= 100
             && retention
+            && self.storage_critical_gb >= 1
+            && self.storage_critical_gb < self.storage_attention_gb
+            && self.storage_attention_gb <= 1000
     }
 
     /// Whether update checks include betas: as chosen, or until then, whether this build is
@@ -338,5 +357,35 @@ mod tests {
         .settled();
         assert!(!chosen.notifies(AlertGroup::Battery));
         assert!(!Preferences::default().notifies(AlertGroup::Storage));
+    }
+
+    #[test]
+    fn storage_watch_limits_default_and_are_checked() {
+        let defaults = Preferences::default();
+        assert_eq!(
+            (defaults.storage_attention_gb, defaults.storage_critical_gb),
+            (20, 10)
+        );
+        // Saved by an older Kleari, without the limits.
+        let mut stored = serde_json::to_value(defaults).expect("json");
+        let fields = stored.as_object_mut().expect("object");
+        fields.remove("storageAttentionGb");
+        fields.remove("storageCriticalGb");
+        let old: Preferences = serde_json::from_value(stored).expect("old shape still loads");
+        assert_eq!(old, defaults);
+        let json = serde_json::to_value(defaults).expect("json");
+        assert_eq!(json["storageAttentionGb"], 20);
+        assert_eq!(json["storageCriticalGb"], 10);
+        let with = |attention, critical| Preferences {
+            storage_attention_gb: attention,
+            storage_critical_gb: critical,
+            ..defaults
+        };
+        assert!(with(1000, 999).valid());
+        assert!(with(2, 1).valid());
+        assert!(!with(10, 10).valid());
+        assert!(!with(10, 20).valid());
+        assert!(!with(20, 0).valid());
+        assert!(!with(1001, 10).valid());
     }
 }

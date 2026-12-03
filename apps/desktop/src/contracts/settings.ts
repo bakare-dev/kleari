@@ -14,6 +14,9 @@ export interface Preferences {
   skipRecentDays: number;
   /** 0 is off. */
   quarantineReminderGb: number;
+  /** Storage Watch: alert when free space drops below this many GB (1 <= critical < attention <= 1000). */
+  storageAttentionGb: number;
+  storageCriticalGb: number;
   notifyScan: boolean;
   notifyQuarantine: boolean;
   notifySound: boolean;
@@ -158,6 +161,8 @@ function preferences(value: unknown, field: string): Preferences {
     minSizeMb: nonNegativeInteger(fields.minSizeMb, `${field}.minSizeMb`),
     skipRecentDays: nonNegativeInteger(fields.skipRecentDays, `${field}.skipRecentDays`),
     quarantineReminderGb: nonNegativeInteger(fields.quarantineReminderGb, `${field}.quarantineReminderGb`),
+    storageAttentionGb: storageGb(fields.storageAttentionGb, `${field}.storageAttentionGb`),
+    storageCriticalGb: storageGb(fields.storageCriticalGb, `${field}.storageCriticalGb`),
     notifyScan: boolean(fields.notifyScan, `${field}.notifyScan`),
     notifyQuarantine: boolean(fields.notifyQuarantine, `${field}.notifyQuarantine`),
     notifySound: boolean(fields.notifySound, `${field}.notifySound`),
@@ -180,6 +185,14 @@ function preferences(value: unknown, field: string): Preferences {
 function bounded(value: unknown, max: number, field: string): number {
   const number = nonNegativeInteger(value, field);
   if (number > max) {
+    throw new ContractError(field);
+  }
+  return number;
+}
+
+function storageGb(value: unknown, field: string): number {
+  const number = bounded(value, 1000, field);
+  if (number < 1) {
     throw new ContractError(field);
   }
   return number;

@@ -13,6 +13,7 @@ use sysinfo::{
 };
 
 use super::battery::read_battery;
+use super::fresh::Fresh;
 use super::{
     map_battery, sysctl, BatteryReading, CpuReading, MemoryReading, Reading, UnavailableReason,
 };
@@ -144,7 +145,11 @@ pub struct ActivitySampler {
     last_cpu_refresh: Instant,
     network: Option<Snapshot>,
     disk: Option<Snapshot>,
+    fresh: Fresh<SystemActivity>,
 }
+
+/// Windows asking within this long of each other share one sample.
+const FRESH_FOR: Duration = Duration::from_millis(900);
 
 const NOT_REPORTED: UnavailableReason = UnavailableReason::NotReported;
 
@@ -164,7 +169,19 @@ impl ActivitySampler {
             last_cpu_refresh: Instant::now(),
             network: None,
             disk: None,
+            fresh: Fresh::new(FRESH_FOR),
         }
+    }
+
+    /// The last sample if it is under 900 ms old, otherwise a new one.
+    pub fn sample_fresh(&mut self) -> SystemActivity {
+        let now = Instant::now();
+        if let Some(activity) = self.fresh.current(now) {
+            return activity;
+        }
+        let activity = self.sample();
+        self.fresh.store(now, activity.clone());
+        activity
     }
 
     pub fn sample(&mut self) -> SystemActivity {

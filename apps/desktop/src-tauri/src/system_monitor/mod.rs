@@ -9,6 +9,7 @@ mod battery;
 mod collector;
 mod details;
 mod display;
+mod fresh;
 mod names;
 pub mod open_paths;
 mod power_profile;

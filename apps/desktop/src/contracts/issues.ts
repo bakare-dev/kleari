@@ -31,6 +31,8 @@ export interface Issue {
   value: number | null;
   /** Total bytes, watts, cores or design cycles. */
   total: number | null;
+  /** The user's own alert level in bytes for the disk-space kinds; `null` for other kinds. */
+  threshold: number | null;
 }
 
 export function parseIssues(payload: unknown): Issue[] {
@@ -51,6 +53,8 @@ export function parseIssues(payload: unknown): Issue[] {
       }),
       value: nullable(issue.value, (value) => nonNegativeInteger(value, `${field}.value`)),
       total: nullable(issue.total, (total) => nonNegativeInteger(total, `${field}.total`)),
+      // Absent in older payloads: tolerated as null.
+      threshold: nullable(issue.threshold ?? null, (threshold) => nonNegativeInteger(threshold, `${field}.threshold`)),
     };
   });
 }

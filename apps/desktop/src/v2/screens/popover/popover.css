@@ -321,3 +321,180 @@
 .pop-startup svg {
   flex-shrink: 0;
 }
+
+/* Status pill beside Settings: tone words, not colour alone. */
+.pop-status {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+
+.pop-section-title {
+  margin: 0;
+  color: var(--mp-text-2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Resource Hogs: two short rankings behind a pair of toggles. */
+.pop-hogs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px 4px;
+}
+
+.pop-hogs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pop-hogs-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--mp-border);
+  border-radius: 8px;
+}
+
+.pop-hogs-tab {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--mp-text-2);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pop-hogs-tab[aria-pressed="true"] {
+  background: var(--mp-sel-row);
+  color: var(--mp-text);
+}
+
+.pop-hogs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pop-hog {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.pop-hog-name {
+  min-width: 0;
+  flex: 1;
+}
+
+.pop-hog-value {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pop-hogs-empty,
+.pop-hogs-note {
+  margin: 0;
+}
+
+/* Insights: title, reason, evidence, then the next step. */
+.pop-insights-title {
+  padding: 6px 8px 2px;
+}
+
+.pop-insight {
+  display: flex;
+  gap: 10px;
+  padding: 6px 8px;
+}
+
+.pop-insight .v2-row-text {
+  min-width: 0;
+}
+
+.pop-evidence {
+  color: var(--mp-text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.pop-insight-action {
+  padding: 2px 0 0;
+}
+
+.pop-scan .pop-section-title {
+  margin-bottom: -4px;
+}
+
+.pop-scan .v2-btn:disabled {
+  opacity: 0.5;
+}
+
+/* Quick Actions: four shortcuts in a row of equal tiles. */
+.pop-quick {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.pop-quick-item {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  color: var(--mp-text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+}
+
+.pop-quick-item:hover,
+.pop-quick-item:focus-visible {
+  border-color: var(--mp-link);
+}
+
+.pop-hogs-tab:focus-visible,
+.pop-quick-item:focus-visible,
+.pop-foot-link:focus-visible {
+  outline: 2px solid var(--mp-link);
+  outline-offset: 1px;
+}
+
+/* Quarantine's count and size: a quiet link above the buttons. */
+.pop-foot-link {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+  color: var(--mp-text-2);
+  font-size: 11px;
+  text-decoration: none;
+}
+
+.pop-foot-link svg {
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pop-gauge:active,
+  .pop-link:active {
+    transform: none;
+  }
+}

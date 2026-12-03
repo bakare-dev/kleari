@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { tools, type FileGroup, type FileItem, type FilesOptions, type Tool } from "../../../contracts/files";
 import type { FileCategory } from "../../../contracts/storage";
 import type { Files } from "../../../features/files/useFiles";
@@ -6,7 +6,7 @@ import type { StorageExplorer as Explorer } from "../../../features/storage/useS
 import type { IconName } from "../../ui/icons";
 import { Button, FloatingBar, IconTile, PageHeader, Pill, Segmented, Select, Spinner, type Tone } from "../../ui/components";
 import { formatGb, plural, sum } from "../../ui/format";
-import { headingIdFor, tabFromHash } from "../../shell/routes";
+import { detailFromHash, headingIdFor, hrefFor, tabFromHash } from "../../shell/routes";
 import { useRemoval } from "../../../features/removal/RemovalProvider";
 import { Picture } from "../../ui/Picture";
 import { ImagePreview, type PreviewImage } from "../../ui/ImagePreview";
@@ -103,10 +103,29 @@ const filterSpec: ListFilterSpec<FileItem> = {
   type: fileKind,
 };
 
+/** `#files/large` (from the menu bar) names the Large & Old tab; other details are tab ids. */
+function toolFromHash(): Tool {
+  return typeof window !== "undefined" && detailFromHash(window.location.hash) === "large" ? "largeOld" : tabFromHash(tools, "largeOld");
+}
+
 export function FilesScreen({ files, explorer }: { files: Files; explorer: Explorer }) {
   const { state } = files;
   const remove = useRemoval();
-  const [tool, setTool] = useState<Tool>(() => tabFromHash(tools, "largeOld"));
+  const [tool, setTool] = useState<Tool>(toolFromHash);
+  // The menu bar can open this page at a tab while it is already showing.
+  // The detail is used up once applied (the hash goes back to `#files`), so opening it again
+  // later, even to the same tab, is a change that applies afresh.
+  useEffect(() => {
+    const apply = () => {
+      if (detailFromHash(window.location.hash) === "large") {
+        setTool("largeOld");
+        window.history.replaceState(null, "", hrefFor("files"));
+      }
+    };
+    apply();
+    window.addEventListener("hashchange", apply);
+    return () => window.removeEventListener("hashchange", apply);
+  }, []);
   // A folder of Downloads opened in place (the Browse view), and why one didn't open.
   const [browsing, setBrowsing] = useState(false);
   const [folderNote, setFolderNote] = useState<string | null>(null);

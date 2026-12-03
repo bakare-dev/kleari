@@ -337,6 +337,10 @@ pub enum Destination {
     Mouse,
     Activity,
     Settings,
+    Battery,
+    Network,
+    LargeFiles,
+    QuickScan,
 }
 
 impl Destination {
@@ -355,6 +359,10 @@ impl Destination {
             Self::Mouse => "mouse",
             Self::Activity => "activity",
             Self::Settings => "settings",
+            Self::Battery => "system/battery",
+            Self::Network => "system/network",
+            Self::LargeFiles => "files/large",
+            Self::QuickScan => "cleanup/quick",
         }
     }
 }
@@ -374,7 +382,8 @@ pub fn open_at(app: &AppHandle, destination: Destination) -> Result<(), CommandE
     let window = app
         .get_webview_window(MAIN)
         .ok_or_else(|| CommandError::from(CommandErrorCode::SettingsUnavailable))?;
-    // The route is one of the fixed names above, never text from the page.
+    // The route is one of the fixed names above (lowercase letters and `/` only), never text
+    // from the page, so it needs no escaping inside the quotes.
     window
         .eval(format!("window.location.hash = '#{}'", destination.route()))
         .map_err(|_| CommandError::from(CommandErrorCode::SettingsUnavailable))?;
@@ -403,6 +412,34 @@ mod tests {
         assert_eq!(Destination::Review.route(), "review");
         assert!(serde_json::from_str::<Destination>(r#""'; alert(1); '""#).is_err());
         assert!(serde_json::from_str::<Destination>(r#""preview""#).is_err());
+        for (name, route, destination) in [
+            ("battery", "system/battery", Destination::Battery),
+            ("network", "system/network", Destination::Network),
+            ("largeFiles", "files/large", Destination::LargeFiles),
+            ("quickScan", "cleanup/quick", Destination::QuickScan),
+        ] {
+            let parsed = serde_json::from_str::<Destination>(&format!("\"{name}\"")).ok();
+            assert_eq!(parsed, Some(destination));
+            assert_eq!(destination.route(), route);
+        }
+        assert!(serde_json::from_str::<Destination>(r#""system/battery""#).is_err());
+    }
+
+    #[test]
+    fn every_route_is_safe_inside_a_quoted_hash() {
+        for destination in [
+            Destination::Dashboard,
+            Destination::Settings,
+            Destination::Battery,
+            Destination::Network,
+            Destination::LargeFiles,
+            Destination::QuickScan,
+        ] {
+            assert!(destination
+                .route()
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b'/'));
+        }
     }
 
     #[test]

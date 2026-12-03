@@ -17,12 +17,8 @@ use serde::Serialize;
 use crate::preferences::AlertGroup;
 use crate::system_monitor::registry;
 
-/// The startup disk is low below this share free…
-const LOW_DISK_SHARE: f64 = 0.15;
-/// …or below this many bytes free.
-const LOW_DISK_BYTES: u64 = 15_000_000_000;
-/// …and critically low below this share free.
-const CRITICAL_DISK_SHARE: f64 = 0.05;
+/// Bytes in a gigabyte, as the Storage Watch limits are set.
+const GB: u64 = 1_000_000_000;
 /// A connected drive is low below this share free.
 const LOW_DRIVE_SHARE: f64 = 0.10;
 /// The Trash is worth emptying from this size.
@@ -162,6 +158,8 @@ pub struct Issue {
     pub value: Option<u64>,
     /// A second number: total bytes, watts, cores or design cycles.
     pub total: Option<u64>,
+    /// For the disk-space kinds: the free-space limit (bytes) that was crossed.
+    pub threshold: Option<u64>,
 }
 
 impl Issue {
@@ -172,6 +170,34 @@ impl Issue {
             subject: None,
             value: None,
             total: None,
+            threshold: None,
+        }
+    }
+}
+
+/// The startup disk's free-space limits (bytes): below `attention_bytes` it needs attention,
+/// below `critical_bytes` it is critical. Set in Settings; free space exactly at a limit is
+/// not below it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StorageWatch {
+    pub attention_bytes: u64,
+    pub critical_bytes: u64,
+}
+
+impl Default for StorageWatch {
+    fn default() -> Self {
+        Self {
+            attention_bytes: 20 * GB,
+            critical_bytes: 10 * GB,
+        }
+    }
+}
+
+impl StorageWatch {
+    pub fn from_preferences(preferences: &crate::preferences::Preferences) -> Self {
+        Self {
+            attention_bytes: u64::from(preferences.storage_attention_gb) * GB,
+            critical_bytes: u64::from(preferences.storage_critical_gb) * GB,
         }
     }
 }
@@ -212,6 +238,8 @@ pub struct Facts {
     pub login_items: Option<usize>,
     /// Days since the last Cleanup scan (or since Kleari started counting); `None` unknown.
     pub days_since_scan: Option<u64>,
+    /// The startup disk's limits.
+    pub storage: StorageWatch,
 }
 
 fn share_free(free: u64, total: u64) -> f64 {
@@ -232,18 +260,18 @@ fn whole(value: f64) -> u64 {
 pub fn assess(facts: &Facts) -> Vec<Issue> {
     let mut issues = Vec::new();
     if let Some((free, total)) = facts.disk {
-        let share = share_free(free, total);
-        let kind = if share < CRITICAL_DISK_SHARE {
-            Some(IssueKind::CriticalDiskSpace)
-        } else if share < LOW_DISK_SHARE || free < LOW_DISK_BYTES {
-            Some(IssueKind::LowDiskSpace)
+        let crossed = if free < facts.storage.critical_bytes {
+            Some((IssueKind::CriticalDiskSpace, facts.storage.critical_bytes))
+        } else if free < facts.storage.attention_bytes {
+            Some((IssueKind::LowDiskSpace, facts.storage.attention_bytes))
         } else {
             None
         };
-        if let Some(kind) = kind {
+        if let Some((kind, threshold)) = crossed {
             issues.push(Issue {
                 value: Some(free),
                 total: Some(total),
+                threshold: Some(threshold),
                 ..Issue::new(kind, Severity::Warning)
             });
         }
@@ -470,7 +498,45 @@ fn days_since_scan(db: &crate::persistence::Database, now_ms: u64) -> Option<u64
 }
 
 /// Reads every fact now (about a second: the Trash is measured, Spotlight asked per app).
-pub fn read(home: &Path, uid: u32, db: Option<&crate::persistence::Database>) -> Facts {
+pub fn read(
+    home: &Path,
+    uid: u32,
+    db: Option<&crate::persistence::Database>,
+    storage: StorageWatch,
+) -> Facts {
+    read_with(
+        home,
+        db,
+        storage,
+        Some(&Costly {
+            trash_bytes: &|| trash_bytes(home, uid),
+            unused_apps: &|| unused_apps(home),
+        }),
+    )
+}
+
+/// Only the cheap facts, for the menu-bar popover: the Trash and the apps are never walked,
+/// so Full Trash and Unused apps simply don't appear.
+pub fn read_glance(
+    home: &Path,
+    db: Option<&crate::persistence::Database>,
+    storage: StorageWatch,
+) -> Facts {
+    read_with(home, db, storage, None)
+}
+
+/// The two facts that walk the disk (the Trash; /Applications with Spotlight).
+struct Costly<'a> {
+    trash_bytes: &'a dyn Fn() -> u64,
+    unused_apps: &'a dyn Fn() -> Vec<String>,
+}
+
+fn read_with(
+    home: &Path,
+    db: Option<&crate::persistence::Database>,
+    storage: StorageWatch,
+    costly: Option<&Costly<'_>>,
+) -> Facts {
     let drives = crate::maintenance::external_volumes()
         .into_iter()
         .filter_map(|volume| {
@@ -502,17 +568,23 @@ pub fn read(home: &Path, uid: u32, db: Option<&crate::persistence::Database>) ->
         drain_watts: drain_watts(),
         battery: battery_facts(),
         devices,
-        trash_bytes: trash_bytes(home, uid),
-        unused_apps: unused_apps(home),
+        trash_bytes: costly.map_or(0, |costly| (costly.trash_bytes)()),
+        unused_apps: costly.map_or_else(Vec::new, |costly| (costly.unused_apps)()),
         login_items: session_items().map(|items| items.len()),
         days_since_scan: db
             .and_then(|db| days_since_scan(db, crate::system_monitor::unix_time_ms())),
+        storage,
     }
 }
 
 /// Every check, read now.
-pub fn check(home: &Path, uid: u32, db: Option<&crate::persistence::Database>) -> Vec<Issue> {
-    assess(&read(home, uid, db))
+pub fn check(
+    home: &Path,
+    uid: u32,
+    db: Option<&crate::persistence::Database>,
+    storage: StorageWatch,
+) -> Vec<Issue> {
+    assess(&read(home, uid, db, storage))
 }
 
 /// Watts drawn from the battery now, when on battery: `-InstantAmperage × Voltage`.
@@ -858,7 +930,12 @@ pub fn watch(app: tauri::AppHandle) {
                         }
                     }
                 }
-                check(&home, uid, Some(&history.db))
+                check(
+                    &home,
+                    uid,
+                    Some(&history.db),
+                    StorageWatch::from_preferences(&preferences),
+                )
             } else {
                 battery_now().map_or_else(Vec::new, |(percent, discharging, _)| {
                     quick_issues(percent, discharging)
@@ -887,10 +964,12 @@ pub fn watch(app: tauri::AppHandle) {
     });
 }
 
-/// The issues now, for the Dashboard and the menu-bar popover.
+/// The issues now, for the Dashboard and the menu-bar popover. With `glance` (the popover)
+/// only the cheap facts are read: nothing walks the Trash or the apps.
 #[tauri::command]
 pub async fn get_issues(
     app: tauri::AppHandle,
+    glance: Option<bool>,
 ) -> Result<Vec<Issue>, crate::commands::CommandError> {
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
@@ -898,7 +977,12 @@ pub async fn get_issues(
         // SAFETY: getuid has no preconditions.
         let uid = unsafe { libc::getuid() };
         let history = app.state::<crate::history::History>();
-        Ok(check(&home, uid, Some(&history.db)))
+        let storage =
+            StorageWatch::from_preferences(&crate::preferences::load(&history.db).preferences);
+        if glance == Some(true) {
+            return Ok(assess(&read_glance(&home, Some(&history.db), storage)));
+        }
+        Ok(check(&home, uid, Some(&history.db), storage))
     })
     .await
     .map_err(crate::cleanup_commands::blocking_failed)?
@@ -925,21 +1009,101 @@ mod tests {
         }
     }
 
+    fn disk(free: u64, storage: StorageWatch) -> Facts {
+        Facts {
+            disk: Some((free, 1000 * GB)),
+            storage,
+            ..Facts::default()
+        }
+    }
+
     #[test]
-    fn disk_space_is_low_below_15_percent_and_critical_below_5() {
-        let disk = |free| Facts {
-            disk: Some((free * GB, 1000 * GB)),
-            ..Facts::default()
-        };
-        assert!(kinds(&disk(400)).is_empty());
-        assert_eq!(kinds(&disk(140)), [IssueKind::LowDiskSpace]);
-        assert_eq!(kinds(&disk(40)), [IssueKind::CriticalDiskSpace]);
-        // A small disk is also low under 15 GB free.
+    fn disk_space_defaults_are_20_gb_attention_and_10_gb_critical() {
+        let watch = StorageWatch::default();
+        assert_eq!(
+            (watch.attention_bytes, watch.critical_bytes),
+            (20 * GB, 10 * GB)
+        );
+        assert!(kinds(&disk(400 * GB, watch)).is_empty());
+        assert_eq!(kinds(&disk(19 * GB, watch)), [IssueKind::LowDiskSpace]);
+        assert_eq!(kinds(&disk(9 * GB, watch)), [IssueKind::CriticalDiskSpace]);
+        // The share of the disk no longer matters.
         let small = Facts {
-            disk: Some((12 * GB, 60 * GB)),
+            disk: Some((25 * GB, 60 * GB)),
             ..Facts::default()
         };
-        assert_eq!(kinds(&small), [IssueKind::LowDiskSpace]);
+        assert!(kinds(&small).is_empty());
+    }
+
+    #[test]
+    fn disk_space_follows_custom_limits_and_reports_the_one_crossed() {
+        let watch = StorageWatch {
+            attention_bytes: 100 * GB,
+            critical_bytes: 50 * GB,
+        };
+        let low = assess(&disk(80 * GB, watch));
+        assert_eq!(low.len(), 1);
+        assert_eq!(low[0].kind, IssueKind::LowDiskSpace);
+        assert_eq!(low[0].threshold, Some(100 * GB));
+        assert_eq!(low[0].value, Some(80 * GB));
+        let critical = assess(&disk(30 * GB, watch));
+        assert_eq!(critical[0].kind, IssueKind::CriticalDiskSpace);
+        assert_eq!(critical[0].threshold, Some(50 * GB));
+        assert!(kinds(&disk(150 * GB, watch)).is_empty());
+        assert_eq!(assess(&Facts::default()).len(), 0);
+    }
+
+    #[test]
+    fn free_space_exactly_at_a_limit_does_not_alert() {
+        let watch = StorageWatch::default();
+        assert!(kinds(&disk(20 * GB, watch)).is_empty());
+        assert_eq!(kinds(&disk(20 * GB - 1, watch)), [IssueKind::LowDiskSpace]);
+        assert_eq!(kinds(&disk(10 * GB, watch)), [IssueKind::LowDiskSpace]);
+        assert_eq!(
+            kinds(&disk(10 * GB - 1, watch)),
+            [IssueKind::CriticalDiskSpace]
+        );
+    }
+
+    #[test]
+    fn limits_come_from_the_preferences_in_gigabytes() {
+        let preferences = crate::preferences::Preferences {
+            storage_attention_gb: 30,
+            storage_critical_gb: 5,
+            ..crate::preferences::Preferences::default()
+        };
+        let watch = StorageWatch::from_preferences(&preferences);
+        assert_eq!(
+            (watch.attention_bytes, watch.critical_bytes),
+            (30 * GB, 5 * GB)
+        );
+    }
+
+    #[test]
+    fn a_glance_never_walks_the_trash_or_the_apps() {
+        use std::cell::Cell;
+        let walked = Cell::new(0);
+        let costly = Costly {
+            trash_bytes: &|| {
+                walked.set(walked.get() + 1);
+                9 * GB
+            },
+            unused_apps: &|| {
+                walked.set(walked.get() + 1);
+                vec!["Old".to_owned()]
+            },
+        };
+        let home = std::env::temp_dir();
+        let glance = read_with(&home, None, StorageWatch::default(), None);
+        assert_eq!((glance.trash_bytes, glance.unused_apps.len()), (0, 0));
+        assert_eq!(walked.get(), 0);
+        let full = read_with(&home, None, StorageWatch::default(), Some(&costly));
+        assert_eq!(walked.get(), 2);
+        let found = kinds(&full);
+        assert!(found.contains(&IssueKind::FullTrash));
+        assert!(found.contains(&IssueKind::UnusedApps));
+        let public = read_glance(&home, None, StorageWatch::default());
+        assert_eq!((public.trash_bytes, public.unused_apps.len()), (0, 0));
     }
 
     #[test]
@@ -1089,7 +1253,7 @@ mod tests {
         let home = std::env::temp_dir();
         // SAFETY: getuid has no preconditions.
         let uid = unsafe { libc::getuid() };
-        let facts = read(&home, uid, None);
+        let facts = read(&home, uid, None, StorageWatch::default());
         assert!(facts
             .disk
             .is_some_and(|(free, total)| total > 0 && free <= total));

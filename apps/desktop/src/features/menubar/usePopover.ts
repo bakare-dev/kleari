@@ -2,25 +2,28 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { parseIssues, type Issue } from "../../contracts/issues";
 import type { QuarantineList, ReviewList } from "../../contracts/cleanup";
 import type { StorageOverview } from "../../contracts/storageAnalysis";
+import type { SystemMetrics } from "../../contracts/systemMetrics";
 import type { SystemActivity, SystemDetails } from "../../contracts/systemPage";
 import { getCleanupReview, listQuarantine } from "../../lib/cleanupIpc";
 import type { LockDuration, LockStart } from "../../contracts/keyboardLock";
 import { startKeyboardLock } from "../../lib/keyboardLockIpc";
 import { hidePopover, openMain, quitKleari, type MenuBarDestination } from "../../lib/menubarIpc";
 import { call, fetchStorageOverview } from "../../lib/storageIpc";
+import { fetchSystemMetrics } from "../../lib/systemMetricsIpc";
 import { fetchSystemActivity, fetchSystemDetails } from "../../lib/systemPageIpc";
 import { startPolling } from "../overview/metricsPoller";
 import { toErrorKind } from "../overview/useSystemMetrics";
-import { ACTIVITY_INTERVAL_MS } from "../system/useSystemPage";
 import type { Loadable } from "../system/systemView";
 import { buildPopover } from "./popoverView";
 
 export interface PopoverLoaders {
   activity: () => Promise<SystemActivity>;
+  metrics: () => Promise<SystemMetrics>;
   details: () => Promise<SystemDetails>;
   overview: () => Promise<StorageOverview>;
   review: () => Promise<ReviewList>;
   quarantine: () => Promise<QuarantineList>;
+  // `glance` keeps opening the popover from walking the Trash or /Applications.
   issues: () => Promise<Issue[]>;
   open: (destination: MenuBarDestination) => Promise<void>;
   hide: () => Promise<void>;
@@ -30,16 +33,22 @@ export interface PopoverLoaders {
 
 const defaultLoaders: PopoverLoaders = {
   activity: fetchSystemActivity,
+  metrics: fetchSystemMetrics,
   details: fetchSystemDetails,
   overview: fetchStorageOverview,
   review: getCleanupReview,
   quarantine: listQuarantine,
-  issues: () => call("get_issues", {}, parseIssues),
+  issues: () => call("get_issues", { glance: true }, parseIssues),
   open: openMain,
   hide: hidePopover,
   quit: quitKleari,
   lock: startKeyboardLock,
 };
+
+/** The popover samples slower than the System page (1 s): it is glanced at, not watched. */
+const POPOVER_ACTIVITY_INTERVAL_MS = 2_000;
+/** The process list is heavier to read than the live readings, so it is sampled less often. */
+const POPOVER_METRICS_INTERVAL_MS = 4_000;
 
 /** How long the menu bar's Clean keyboard locks for: Maintenance offers the other lengths. */
 const MENU_LOCK_SECONDS = 60;
@@ -70,11 +79,15 @@ function useShown(): number {
 }
 
 /** Read once each time the popover opens; the last value stays through a failed read. */
-function useReadWhenShown<T>(load: () => Promise<T>, shown: number): Loadable<T> {
+function useReadWhenShown<T>(load: () => Promise<T>, shown: number, resetOnOpen = false): Loadable<T> {
   const [state, setState] = useState<Loadable<T>>({ status: "loading" });
   useEffect(() => {
     if (shown === 0) {
       return;
+    }
+    // The overall status is never judged from the last open's reading.
+    if (resetOnOpen) {
+      setState({ status: "loading" });
     }
     let cancelled = false;
     load().then(
@@ -84,25 +97,32 @@ function useReadWhenShown<T>(load: () => Promise<T>, shown: number): Loadable<T>
     return () => {
       cancelled = true;
     };
-  }, [load, shown]);
+  }, [load, shown, resetOnOpen]);
   return state;
 }
 
-/** Live readings, sampled as often as the System page's, only while the popover is open. */
-function useActivityWhileShown(load: () => Promise<SystemActivity>, open: boolean): Loadable<SystemActivity> {
-  const [state, setState] = useState<Loadable<SystemActivity>>({ status: "loading" });
+/**
+ * Samples `load` every `intervalMs` only while the popover is open. The poller is
+ * single-flight (one timer, no overlapping reads) and is stopped when it closes.
+ */
+function usePollWhileShown<T>(load: () => Promise<T>, intervalMs: number, open: boolean, resetOnOpen = false): Loadable<T> {
+  const [state, setState] = useState<Loadable<T>>({ status: "loading" });
   useEffect(() => {
     if (!open) {
       return;
     }
+    // The overall status is never judged from the last open's reading.
+    if (resetOnOpen) {
+      setState({ status: "loading" });
+    }
     const poller = startPolling({
       load,
-      intervalMs: ACTIVITY_INTERVAL_MS,
+      intervalMs,
       onSuccess: (value) => setState({ status: "ready", value }),
       onError: (error) => setState((current) => failed(current, error)),
     });
     return () => poller.stop();
-  }, [load, open]);
+  }, [load, intervalMs, open, resetOnOpen]);
   return state;
 }
 
@@ -113,12 +133,13 @@ function useActivityWhileShown(load: () => Promise<SystemActivity>, open: boolea
  */
 export function usePopover(loaders: PopoverLoaders = defaultLoaders) {
   const shown = useShown();
-  const activity = useActivityWhileShown(loaders.activity, shown > 0);
+  const activity = usePollWhileShown(loaders.activity, POPOVER_ACTIVITY_INTERVAL_MS, shown > 0, true);
+  const metrics = usePollWhileShown(loaders.metrics, POPOVER_METRICS_INTERVAL_MS, shown > 0);
   const details = useReadWhenShown(loaders.details, shown);
   const overview = useReadWhenShown(loaders.overview, shown);
   const review = useReadWhenShown(loaders.review, shown);
   const quarantine = useReadWhenShown(loaders.quarantine, shown);
-  const issues = useReadWhenShown(loaders.issues, shown);
+  const issues = useReadWhenShown(loaders.issues, shown, true);
   const [failedAction, setFailedAction] = useState(false);
   const { open, hide, quit, lock } = loaders;
 
@@ -137,7 +158,7 @@ export function usePopover(loaders: PopoverLoaders = defaultLoaders) {
     return () => window.removeEventListener("keydown", onKey);
   }, [hide, run]);
 
-  const data = buildPopover({ activity, details, overview, review, quarantine, issues, nowMs: Date.now() });
+  const data = buildPopover({ activity, metrics, details, overview, review, quarantine, issues, nowMs: Date.now() });
   return {
     data,
     /** An action could not reach Kleari; the popover says so. */

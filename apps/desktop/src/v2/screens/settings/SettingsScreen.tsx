@@ -5,6 +5,7 @@ import { detailFromHash, headingIdFor } from "../../shell/routes";
 import type { AppearancePreference, AppearanceStorageStatus } from "../../../features/settings/appearance";
 import type { AccessFolder, FolderSource, LoginItem, NotificationAccess, Preferences, ScanSchedule, ScheduleFrequency, ScheduleStatus, SettingsState, Uninstalled } from "../../../contracts/settings";
 import type { ScanMode } from "../../../contracts/cleanup";
+import { STORAGE_CRITICAL_DEFAULT_GB, STORAGE_ATTENTION_DEFAULT_GB, STORAGE_MAX_GB, STORAGE_MIN_GB, storageThresholdProblem } from "../../../features/settings/storageWatch";
 import type { NotificationKey, UninstallOutcome } from "../../../features/settings/useSettings";
 import { COPYRIGHT, DISCLAIMER_SHORT, legalDocuments } from "../../../features/legal/legal";
 import { openLegalDocument, reportProblem, showLog } from "../../../lib/legalIpc";
@@ -301,6 +302,23 @@ export function SettingsScreen(props: SettingsScreenProps) {
       />
     );
   };
+  // Storage Watch: each stepper stays inside the other's limit, so a saved pair is always valid.
+  const storageProblem = preferences ? storageThresholdProblem(preferences.storageAttentionGb, preferences.storageCriticalGb) : null;
+  const storageStepper = (key: "storageAttentionGb" | "storageCriticalGb", label: string) => {
+    const value = preferences?.[key] ?? 0;
+    const low = key === "storageAttentionGb" ? Math.max(STORAGE_MIN_GB, (preferences?.storageCriticalGb ?? 0) + 1) : STORAGE_MIN_GB;
+    const high = key === "storageCriticalGb" ? Math.min(STORAGE_MAX_GB, (preferences?.storageAttentionGb ?? STORAGE_MAX_GB) - 1) : STORAGE_MAX_GB;
+    return (
+      <Stepper
+        label={label}
+        value={preferences ? `${value} GB` : "—"}
+        canDecrease={preferences !== undefined && value > low}
+        canIncrease={preferences !== undefined && value < high}
+        onDecrease={() => set(key, stepped(value, -1, low, high))}
+        onIncrease={() => set(key, stepped(value, 1, low, high))}
+      />
+    );
+  };
   // Saving works only once settings were read and the history can be written.
   const canSave = state !== null && !props.error && state.preferences.source !== "unavailable" && !props.saveFailed;
   const preferencesNote =
@@ -552,6 +570,15 @@ export function SettingsScreen(props: SettingsScreenProps) {
                     <div className="set-steps"><AccessSteps kind="notifications" compact /></div>
                   </>
                 )}
+              </Group>
+              <Group
+                title="Storage Watch"
+                note={`Defaults: Attention ${STORAGE_ATTENTION_DEFAULT_GB} GB, Critical ${STORAGE_CRITICAL_DEFAULT_GB} GB; change them to suit you. These alerts only read free space and never delete anything; they follow the Storage switch above.`}
+              >
+                <div className="set-row"><span className="set-row-label">Alert when free space on this Mac drops below</span></div>
+                <Row label="Attention below" sub={`Default ${STORAGE_ATTENTION_DEFAULT_GB} GB`} control={storageStepper("storageAttentionGb", "attention size")} />
+                <Row label="Critical below" sub={`Default ${STORAGE_CRITICAL_DEFAULT_GB} GB`} control={storageStepper("storageCriticalGb", "critical size")} />
+                {storageProblem && <div role="alert" className="set-note set-error">{storageProblem}</div>}
               </Group>
               <Group title="Style">
                 <Row label="Play a sound" sub="Uses your macOS alert sound" control={<Switch label="Play a sound" checked={preferences?.notifySound ?? false} disabled={!preferences} onChange={(on) => set("notifySound", on)} />} />

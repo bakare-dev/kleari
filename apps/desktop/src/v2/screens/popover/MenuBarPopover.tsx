@@ -1,16 +1,18 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Glyph, type IconName } from "../../ui/icons";
-import { Button, IconTile, type Tone } from "../../ui/components";
+import { Button, IconTile, Pill, type Tone } from "../../ui/components";
 import { KMark, Wordmark } from "../../shell/brand";
-import { hrefFor } from "../../shell/routes";
-import type { MenuBarDestination } from "../../../lib/menubarIpc";
+import { destinationHash, type MenuBarDestination } from "../../../lib/menubarIpc";
+import type { OverallStatus } from "../../../features/menubar/popoverStatus";
 import "./popover.css";
 
 export interface PopoverGauge {
   label: string;
+  /** The card's main figure or state. */
   value: string;
-  sub: string;
-  /** 0–100, or `null` before a reading. */
+  /** Supporting lines under the figure; none when there is nothing to add. */
+  lines: readonly string[];
+  /** 0–100, or `null` before a reading (no bar is drawn). */
   percent: number | null;
   route: MenuBarDestination;
   tone: Tone;
@@ -26,13 +28,14 @@ export interface PopoverLink {
   icon: IconName;
 }
 
-export interface PopoverSummary {
-  title: string;
-  sub: string;
-  tone: Tone;
-  icon: IconName;
-  /** The review button's label, or `null` when there is nothing to review. */
-  review: string | null;
+/** The last scan and what it found; findings are for review, never "safe to remove". */
+export interface PopoverMaintenance {
+  lastScan: string;
+  /** "3 items ready to review", or `null` when there is no scan to describe. */
+  findings: string | null;
+  /** A qualified estimate such as "Up to 1.2 GB, estimated". */
+  reclaimable: string | null;
+  canReview: boolean;
 }
 
 /** Download and upload now; `note` says why there are no figures yet. */
@@ -42,27 +45,46 @@ export interface PopoverNetwork {
   note: string | null;
 }
 
-/** One issue alert, as the Dashboard shows it. */
-export interface PopoverAlert {
+export interface PopoverHog {
+  key: number;
+  name: string;
+  value: string;
+}
+
+/** The top processes by CPU and by memory; `note` explains a missing or incomplete list. */
+export interface PopoverHogs {
+  cpu: readonly PopoverHog[];
+  memory: readonly PopoverHog[];
+  note: string | null;
+}
+
+/** One insight: what is wrong, why it matters, the evidence, and where to go next. */
+export interface PopoverInsight {
   key: string;
   title: string;
-  sub: string;
+  explanation: string;
+  evidence: string;
+  action: string;
   warning: boolean;
   route: MenuBarDestination;
   tone: Tone;
   icon: IconName;
 }
 
-/** Alerts shown at most; the rest are on the Dashboard. */
-const MAX_ALERTS = 2;
+/** Insights shown at most; the rest are one click away in Kleari. */
+const MAX_INSIGHTS = 2;
+
+const statusPill = { good: "ok", attention: "warn", critical: "danger", checking: "muted" } as const;
 
 interface MenuBarPopoverProps {
+  status: OverallStatus;
   gauges: readonly PopoverGauge[];
   network: PopoverNetwork;
-  alerts: readonly PopoverAlert[];
+  hogs: PopoverHogs;
+  insights: readonly PopoverInsight[];
   /** When the Mac last started and woke, as one line; `null` before it is read. */
   startup?: string | null;
-  summary: PopoverSummary;
+  maintenance: PopoverMaintenance;
   links: readonly PopoverLink[];
   /** The last action couldn't reach Kleari. */
   failed?: boolean;
@@ -104,20 +126,22 @@ function usePopoverFit(onFit: ((height: number) => void) | undefined) {
 }
 
 /**
- * The menu-bar popover from the v2 design, shown below Kleari's menu-bar icon. It only
- * reads: links open the matching screen in the main window, and nothing here starts a scan.
+ * The menu-bar popover from the v2 design, shown below Kleari's menu-bar icon. It reads
+ * and links: links open the matching screen in the main window. The only thing that starts
+ * a scan is the Quick Scan button, and only when it is clicked.
  */
-export function MenuBarPopover({ gauges, network, alerts, startup = null, summary, links, failed = false, onGo, onQuit, onLockKeyboard, onFit }: MenuBarPopoverProps) {
-  const shownAlerts = alerts.slice(0, MAX_ALERTS);
-  const moreAlerts = alerts.length - shownAlerts.length;
+export function MenuBarPopover({ status, gauges, network, hogs, insights, startup = null, maintenance, links, failed = false, onGo, onQuit, onLockKeyboard, onFit }: MenuBarPopoverProps) {
+  const [hogTab, setHogTab] = useState<"cpu" | "memory">("cpu");
+  const shownInsights = insights.slice(0, MAX_INSIGHTS);
   const link = (route: MenuBarDestination) => ({
-    href: hrefFor(route),
+    href: `#${destinationHash[route]}`,
     onClick: (event: { preventDefault: () => void }) => {
       event.preventDefault();
       onGo(route);
     },
   });
   const fit = usePopoverFit(onFit);
+  const rows = hogs[hogTab];
   return (
     <section ref={fit.panel} className="pop pop-window" aria-labelledby="pop-title">
       <div className="pop-head">
@@ -126,24 +150,27 @@ export function MenuBarPopover({ gauges, network, alerts, startup = null, summar
           <h2 id="pop-title"><Wordmark className="pop-wordmark" /></h2>
           <span className="pop-offline" title="Everything stays on this Mac"><span className="v2-online-dot" aria-hidden="true" />Know what's happening on your Mac.</span>
         </span>
+        <Pill status={statusPill[status.kind]} className="pop-status"><span role="status" aria-label={`Overall status: ${status.label}`}>{status.label}</span></Pill>
         <button type="button" className="pop-icon-btn" aria-label="Settings" onClick={() => onGo("settings")}><Glyph name="sliders" size={15} /></button>
       </div>
       <div ref={fit.body} className="pop-body">
         <div ref={fit.cards} className="pop-cards">
-        <div className="pop-gauges">
-          {gauges.map((gauge) => (
-            <a key={gauge.label} className={`pop-tile pop-gauge tone-${gauge.tone}`} {...link(gauge.route)}>
-              <span className="pop-gauge-head">
-                <IconTile tone={gauge.tone} icon={gauge.icon} size={22} glow />
-                <span className="v2-muted pop-gauge-label">{gauge.label}</span>
-              </span>
-              <span className="pop-gauge-value">{gauge.value}</span>
-              <span className="pop-gauge-track" aria-hidden="true"><span style={{ width: `${gauge.percent ?? 0}%` }} /></span>
-              <span className="v2-row-sub v2-wrap">{gauge.sub}</span>
-            </a>
-          ))}
-        </div>
-        <a className="pop-tile pop-network" aria-label={`Network: download ${network.down}, upload ${network.up}`} {...link("system")}>
+        <section className="pop-section" aria-label="System overview">
+          <div className="pop-gauges">
+            {gauges.map((gauge) => (
+              <a key={gauge.label} className={`pop-tile pop-gauge tone-${gauge.tone}`} aria-label={[`${gauge.label}: ${gauge.value}`, ...gauge.lines].join(". ")} {...link(gauge.route)}>
+                <span className="pop-gauge-head">
+                  <IconTile tone={gauge.tone} icon={gauge.icon} size={22} glow />
+                  <span className="v2-muted pop-gauge-label">{gauge.label}</span>
+                </span>
+                <span className="pop-gauge-value">{gauge.value}</span>
+                {gauge.percent !== null && <span className="pop-gauge-track" aria-hidden="true"><span style={{ width: `${gauge.percent}%` }} /></span>}
+                {gauge.lines.map((line) => <span key={line} className="v2-row-sub v2-wrap">{line}</span>)}
+              </a>
+            ))}
+          </div>
+        </section>
+        <a className="pop-tile pop-network" aria-label={network.note ? `Network: ${network.note}` : `Network: download ${network.down}, upload ${network.up}`} {...link("network")}>
           <IconTile tone="teal" icon="network" size={22} glow />
           <span className="v2-muted pop-gauge-label">Network</span>
           {network.note ? (
@@ -155,61 +182,71 @@ export function MenuBarPopover({ gauges, network, alerts, startup = null, summar
             </span>
           )}
         </a>
-        {shownAlerts.length > 0 && (
-          <div className="pop-tile pop-links pop-alerts" role="list" aria-label="Worth your attention">
-            {shownAlerts.map((alert) => (
-              <a key={alert.key} role="listitem" className="pop-link" {...link(alert.route)}>
-                <IconTile tone={alert.tone} icon={alert.icon} size={26} />
-                <span className="v2-row-text">
-                  <span className="v2-row-title">{alert.title}</span>
-                  <span className="v2-row-sub">{alert.sub}</span>
-                </span>
-                {alert.warning && <span className="pop-alert-dot" aria-label="Warning" />}
-                <span className="v2-chevron"><Glyph name="chevronRight" size={12} strokeWidth={2.2} /></span>
-              </a>
-            ))}
-            {moreAlerts > 0 && (
-              <a className="pop-more v2-link" {...link("dashboard")}>
-                {moreAlerts} more on the Dashboard
-              </a>
-            )}
-          </div>
-        )}
-        <div className="pop-tile pop-scan">
-          <div className="pop-scan-head">
-            <IconTile tone={summary.tone} icon={summary.icon} size={34} glow />
-            <span className="v2-row-text">
-              <strong>{summary.title}</strong>
-              <span className="v2-row-sub v2-wrap pop-scan-sub">{summary.sub}</span>
+        <section className="pop-tile pop-hogs" aria-labelledby="pop-hogs-title">
+          <div className="pop-hogs-head">
+            <h3 id="pop-hogs-title" className="pop-section-title">Resource Hogs</h3>
+            <span className="pop-hogs-tabs" role="group" aria-label="Rank by">
+              <button type="button" className="pop-hogs-tab" aria-pressed={hogTab === "cpu"} onClick={() => setHogTab("cpu")}>CPU</button>
+              <button type="button" className="pop-hogs-tab" aria-pressed={hogTab === "memory"} onClick={() => setHogTab("memory")}>Memory</button>
             </span>
           </div>
-          <div className="pop-scan-actions">
-            <Button variant="primary" onClick={() => onGo("cleanup")}>Open Cleanup</Button>
-            {summary.review && <Button variant="soft" onClick={() => onGo("review")}>{summary.review}</Button>}
-          </div>
-        </div>
-        <div className="pop-tile pop-links">
-          {links.map((entry) => (
-            <a key={entry.label} className="pop-link" {...link(entry.route)}>
-              <IconTile tone={entry.tone} icon={entry.icon} size={26} />
-              <span className="v2-row-text">
-                <span className="v2-row-title">{entry.label}</span>
-                <span className="v2-row-sub">{entry.sub}</span>
-              </span>
-              <span className="pop-link-value v2-num">{entry.value}</span>
-              <span className="v2-chevron"><Glyph name="chevronRight" size={12} strokeWidth={2.2} /></span>
-            </a>
-          ))}
-          {onLockKeyboard && (
-            <button type="button" className="pop-link pop-link-button" onClick={onLockKeyboard}>
-              <IconTile tone="blue" icon="key" size={26} />
-              <span className="v2-row-text">
-                <span className="v2-row-title">Clean the keyboard</span>
-                <span className="v2-row-sub">Locks every key for a minute. Click to unlock.</span>
-              </span>
-            </button>
+          {rows.length > 0 ? (
+            <ol className="pop-hogs-list" aria-label={hogTab === "cpu" ? "Top processes by CPU, as a share of one core" : "Top processes by memory"}>
+              {rows.map((row) => (
+                <li key={row.key} className="pop-hog">
+                  <span className="pop-hog-name v2-ellipsis" title={row.name}>{row.name}</span>
+                  <span className="pop-hog-value v2-num">{row.value}</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="v2-row-sub pop-hogs-empty">{hogs.note ?? "Measuring…"}</p>
           )}
-        </div>
+          {rows.length > 0 && hogs.note && <p className="v2-row-sub v2-wrap pop-hogs-note">{hogs.note}</p>}
+          <a className="pop-more v2-link" {...link("processes")}>Inspect in Processes</a>
+        </section>
+        {shownInsights.length > 0 && (
+          <section className="pop-tile pop-links pop-insights" aria-labelledby="pop-insights-title">
+            <h3 id="pop-insights-title" className="pop-section-title pop-insights-title">Insights</h3>
+            {shownInsights.map((insight) => (
+              <div key={insight.key} className="pop-insight">
+                <IconTile tone={insight.tone} icon={insight.icon} size={26} />
+                <span className="v2-row-text">
+                  <span className="v2-row-title v2-wrap">{insight.title}{insight.warning && <span className="pop-alert-dot" role="img" aria-label="Warning" />}</span>
+                  <span className="v2-row-sub v2-wrap">{insight.explanation}</span>
+                  <span className="pop-evidence v2-wrap">{insight.evidence}</span>
+                  <a className="pop-more v2-link pop-insight-action" {...link(insight.route)}>{insight.action}</a>
+                </span>
+              </div>
+            ))}
+            {insights.length > shownInsights.length && (
+              <a className="pop-more v2-link" {...link("dashboard")}>View all {insights.length} in Kleari</a>
+            )}
+          </section>
+        )}
+        <section className="pop-tile pop-scan" aria-labelledby="pop-maintenance-title">
+          <h3 id="pop-maintenance-title" className="pop-section-title">Maintenance</h3>
+          <span className="v2-row-text">
+            <span className="v2-row-title">{maintenance.findings ?? maintenance.lastScan}</span>
+            {maintenance.findings && <span className="v2-row-sub v2-wrap">{maintenance.lastScan}</span>}
+            {maintenance.reclaimable && <span className="v2-row-sub v2-wrap">{maintenance.reclaimable}</span>}
+          </span>
+          <p className="v2-row-sub v2-wrap pop-scan-sub">Scans only read. Nothing is removed without your approval.</p>
+          <div className="pop-scan-actions">
+            <Button variant="primary" onClick={() => onGo("quickScan")}>Quick Scan</Button>
+            <Button variant="soft" disabled={!maintenance.canReview} title={maintenance.canReview ? undefined : "Run a scan to find items to review"} onClick={() => onGo("review")}>Review cleanup</Button>
+          </div>
+        </section>
+        <section aria-label="Quick actions">
+          <div className="pop-quick">
+            <a className="pop-tile pop-quick-item" {...link("largeFiles")}><IconTile tone="violet" icon="file" size={24} /><span>Large Files</span></a>
+            <a className="pop-tile pop-quick-item" {...link("developer")}><IconTile tone="indigo" icon="code" size={24} /><span>Developer Cleanup</span></a>
+            <a className="pop-tile pop-quick-item" {...link("quarantine")}><IconTile tone="orange" icon="quarantine" size={24} /><span>Recovery</span></a>
+            {onLockKeyboard && (
+              <button type="button" className="pop-tile pop-quick-item" title="Locks every key for a minute. Click to unlock." onClick={onLockKeyboard}><IconTile tone="blue" icon="key" size={24} /><span>Keyboard Lock</span></button>
+            )}
+          </div>
+        </section>
         </div>
       </div>
       {failed && (
@@ -217,6 +254,12 @@ export function MenuBarPopover({ gauges, network, alerts, startup = null, summar
           Kleari didn’t respond. Try again, or open it from Applications.
         </p>
       )}
+      {links.map((entry) => (
+        <a key={entry.label} className="pop-foot-link v2-row-sub" title={`${entry.label}: ${entry.sub}${entry.value ? ` · ${entry.value}` : ""}`} {...link(entry.route)}>
+          <Glyph name="quarantine" size={11} strokeWidth={2.2} />
+          <span className="v2-ellipsis">{entry.label} · {entry.sub}{entry.value ? ` · ${entry.value}` : ""}</span>
+        </a>
+      ))}
       {startup && (
         <p className="v2-row-sub pop-startup" title={startup}>
           <Glyph name="power" size={11} strokeWidth={2.2} />
