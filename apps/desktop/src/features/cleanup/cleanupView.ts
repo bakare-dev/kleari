@@ -267,6 +267,7 @@ export const whyNotText: Record<WhyNot, string> = {
   activeProject: "Something in this project is open in an app (an editor, a terminal or a dev server), so Kleari leaves its build folders alone until it’s closed.",
   appleCache: "macOS and Apple’s apps use this while running. Kleari leaves it alone.",
   manageInXcode: "Remove simulators and runtimes in Xcode (Window › Devices and Simulators, or Settings › Components) so Xcode stays consistent.",
+  manageInAndroidStudio: "Manage emulators and SDK components in Android Studio (Device Manager, SDK Manager) so it stays consistent.",
   userFile: "Large and old files are listed for you to look at in Finder. Kleari won’t move them.",
   openInApp: "Something in it is open in an app, so Kleari leaves it until it’s closed.",
   otherVolume: "It’s on another disk than Kleari’s quarantine folder, and Kleari only moves items within one disk.",

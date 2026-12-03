@@ -1,5 +1,5 @@
 //! Finds projects and their build folders for the Developer page, read-only. A project is a
-//! folder holding a marker file (`package.json`, `Cargo.toml`, `pom.xml`, …); its build
+//! folder holding a marker file (`package.json`, `Cargo.toml`, `pom.xml`, `go.mod`, …); its build
 //! folders are the outputs that marker's tools make again (`node_modules`, `target`, …).
 //! Source code is never listed.
 //!
@@ -57,6 +57,7 @@ pub enum Stack {
     CocoaPods,
     Flutter,
     Php,
+    Go,
 }
 
 /// The build folders a marker's tools make. Order matters only for display.
@@ -78,8 +79,23 @@ fn outputs(stack: Stack) -> &'static [&'static str] {
         Stack::Python => &[".venv", "venv", ".pytest_cache", ".mypy_cache", ".tox"],
         Stack::CocoaPods => &["Pods"],
         Stack::Flutter => &["build", ".dart_tool"],
-        Stack::Php => &["vendor"],
+        // Only offered beside `go.mod`, which is the marker that makes a folder a Go project.
+        Stack::Php | Stack::Go => &["vendor"],
     }
+}
+
+/// Whether a build folder holds the project's dependencies (as opposed to its build output).
+pub fn is_dependency_folder(name: &str) -> bool {
+    matches!(name, "node_modules" | "vendor" | "venv" | ".venv" | "Pods")
+}
+
+/// Dependency folders at least this large can flag a project.
+const LARGE_DEPENDENCY_BYTES: u64 = 1_000_000_000;
+
+/// Whether a project's dependencies dominate it: more than 1 GB and more than twice its
+/// other build folders. Information only; it never changes what can be removed.
+pub fn large_dependencies(dependency_bytes: u64, other_bytes: u64) -> bool {
+    dependency_bytes > LARGE_DEPENDENCY_BYTES.max(other_bytes.saturating_mul(2))
 }
 
 /// The stacks a folder's file names show, most specific first.
@@ -107,9 +123,15 @@ pub fn stacks_of(names: &HashSet<String>) -> Vec<Stack> {
     {
         stacks.push(Stack::Gradle);
     }
-    if ["pyproject.toml", "requirements.txt", "setup.py", "Pipfile"]
-        .iter()
-        .any(|name| has(name))
+    if [
+        "pyproject.toml",
+        "poetry.lock",
+        "requirements.txt",
+        "setup.py",
+        "Pipfile",
+    ]
+    .iter()
+    .any(|name| has(name))
     {
         stacks.push(Stack::Python);
     }
@@ -121,6 +143,9 @@ pub fn stacks_of(names: &HashSet<String>) -> Vec<Stack> {
     }
     if has("composer.json") {
         stacks.push(Stack::Php);
+    }
+    if has("go.mod") {
+        stacks.push(Stack::Go);
     }
     stacks
 }
@@ -480,6 +505,82 @@ mod tests {
         assert_eq!(api.last_commit_ms, Some(1_750_000_000_000));
         assert_eq!(discovery, Discovery::default());
         fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    #[test]
+    fn go_and_poetry_projects_are_detected_by_their_markers() {
+        let names = |files: &[&str]| -> HashSet<String> {
+            files.iter().map(|name| (*name).to_owned()).collect()
+        };
+        assert_eq!(stacks_of(&names(&["go.mod", "main.go"])), [Stack::Go]);
+        assert_eq!(stacks_of(&names(&["poetry.lock"])), [Stack::Python]);
+        assert_eq!(stacks_of(&names(&["pyproject.toml"])), [Stack::Python]);
+        assert!(stacks_of(&names(&["main.go"])).is_empty());
+
+        let root = temp("go");
+        touch(&root.join("svc/go.mod"));
+        touch(&root.join("svc/vendor/modules.txt"));
+        // A `vendor` folder without go.mod beside it belongs to no project.
+        touch(&root.join("loose/vendor/x"));
+        touch(&root.join("poem/poetry.lock"));
+        touch(&root.join("poem/.venv/bin/python"));
+        let cancel = AtomicBool::new(false);
+        let (mut projects, _) = find(std::slice::from_ref(&root), &[], Limits::default(), &cancel);
+        projects.sort_by(|a, b| a.name.cmp(&b.name));
+        let summary: Vec<(&str, Stack, Vec<&str>)> = projects
+            .iter()
+            .map(|p| {
+                (
+                    p.name.as_str(),
+                    p.stack,
+                    p.outputs.iter().map(String::as_str).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("poem", Stack::Python, vec![".venv"]),
+                ("svc", Stack::Go, vec!["vendor"]),
+            ]
+        );
+        assert_eq!(serde_json::to_value(Stack::Go).expect("json"), "go");
+        fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    #[test]
+    fn dependency_folders_are_named_by_what_the_stack_calls_them() {
+        for name in ["node_modules", "vendor", "venv", ".venv", "Pods"] {
+            assert!(is_dependency_folder(name), "{name}");
+        }
+        for name in [
+            "target",
+            "build",
+            "dist",
+            ".next",
+            ".gradle",
+            ".pytest_cache",
+        ] {
+            assert!(!is_dependency_folder(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn large_dependencies_need_both_one_gigabyte_and_twice_the_rest() {
+        const GB: u64 = 1_000_000_000;
+        // No dependencies, or small ones.
+        assert!(!large_dependencies(0, 0));
+        assert!(!large_dependencies(GB / 2, 0));
+        // Exactly at the threshold is not over it.
+        assert!(!large_dependencies(GB, 0));
+        assert!(large_dependencies(GB + 1, 0));
+        // The other folders raise the bar: twice their size.
+        assert!(!large_dependencies(3 * GB, 2 * GB));
+        assert!(!large_dependencies(4 * GB, 2 * GB));
+        assert!(large_dependencies(4 * GB + 1, 2 * GB));
+        // Huge figures don't overflow.
+        assert!(!large_dependencies(u64::MAX, u64::MAX));
+        assert!(large_dependencies(u64::MAX, 1));
     }
 
     #[test]

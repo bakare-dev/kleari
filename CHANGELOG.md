@@ -23,6 +23,7 @@ All notable user-facing changes to Kleari are documented here. This file follows
 - **Apps:** what an app keeps in your Library is grouped as preferences, caches, app data and other, and the uninstall confirmation lists those groups before anything moves. Each app shows how long ago it last changed; Kleari does not check vendors for updates.
 - **Files:** Show in Finder on Large & Old and Duplicates, a Location filter, badges for installers, disk images and archives, a note that age alone is not a reason to remove a file, and a plain explanation of how duplicates are matched.
 - **Smart Scan:** shows what changed since the previous scan of the same kind (an estimate, not space freed).
+- **Developer:** adds the Poetry and Cargo git caches, shows the size of Android emulators and the Android SDK (for information only), detects Go projects, flags unusually large dependency folders, notes projects with no recent commits, and explains how Kleari decides. Detection rules are in `docs/developer-rules.md`.
 
 ### Changed
 

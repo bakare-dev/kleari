@@ -411,3 +411,87 @@ fn state(
         DockerState::NotInstalled
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_complete_df_body_is_summed_with_layers_counted_once() {
+        let body = br#"{
+            "LayersSize": 1000,
+            "Images": [{"Size": 900, "SharedSize": 400}, {"Size": 900}],
+            "Containers": [{"SizeRw": 10}, {"SizeRw": 5}],
+            "Volumes": [{"UsageData": {"Size": 200}}, {"UsageData": {"Size": 50}}],
+            "BuildCache": [{"Size": 30}, {"Size": 70, "Shared": true}, {"Size": 20, "Shared": false}]
+        }"#;
+        assert_eq!(
+            parse_usage(body),
+            Some(DockerUsage {
+                images_bytes: 1000,
+                build_cache_bytes: 50,
+                volumes_bytes: 250,
+                containers_bytes: 15,
+                complete: true,
+            })
+        );
+    }
+
+    #[test]
+    fn empty_sections_are_zero_and_a_missing_or_unsized_part_makes_it_incomplete() {
+        // Docker writes an empty section as null.
+        assert_eq!(
+            parse_usage(br#"{"LayersSize":0,"Containers":null,"Volumes":null,"BuildCache":null}"#),
+            Some(DockerUsage {
+                complete: true,
+                ..DockerUsage::default()
+            })
+        );
+        // A volume whose size Docker didn't compute (-1) is not counted and not complete.
+        let unsized_volume = parse_usage(
+            br#"{"LayersSize":5,"Containers":[],"BuildCache":[],"Volumes":[{"UsageData":{"Size":-1}},{"UsageData":{"Size":7}}]}"#,
+        )
+        .expect("usage");
+        assert_eq!(
+            (unsized_volume.volumes_bytes, unsized_volume.complete),
+            (7, false)
+        );
+        // A missing section is a minimum, not zero-and-complete.
+        let missing = parse_usage(br#"{"LayersSize":5}"#).expect("usage");
+        assert_eq!((missing.images_bytes, missing.complete), (5, false));
+        // No LayersSize: images unknown.
+        let no_layers = parse_usage(br#"{"Volumes":[]}"#).expect("usage");
+        assert_eq!((no_layers.images_bytes, no_layers.complete), (0, false));
+    }
+
+    #[test]
+    fn empty_malformed_or_foreign_bodies_are_not_usage() {
+        assert_eq!(parse_usage(b""), None);
+        assert_eq!(parse_usage(b"not json"), None);
+        assert_eq!(parse_usage(b"[1,2]"), None);
+        assert_eq!(parse_usage(b"null"), None);
+        assert_eq!(parse_usage(b"{}"), None);
+        assert_eq!(parse_usage(br#"{"message":"page not found"}"#), None);
+        // A section of the wrong shape isn't read as zero.
+        assert_eq!(parse_usage(br#"{"Volumes":"many"}"#), None);
+    }
+
+    #[test]
+    fn only_a_200_response_gives_a_body() {
+        let ok = b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"LayersSize\":1}";
+        assert_eq!(ok_body(ok), Some(&b"{\"LayersSize\":1}"[..]));
+        assert_eq!(ok_body(b"HTTP/1.1 200 OK\r\n\r\n"), Some(&b""[..]));
+        // An error body is never read as usage.
+        let error = b"HTTP/1.0 500 Internal Server Error\r\n\r\n{\"message\":\"boom\"}";
+        assert_eq!(ok_body(error), None);
+        assert_eq!(ok_body(b"HTTP/1.1 404 Not Found\r\n\r\n"), None);
+        // Not HTTP, no header end, empty, or chunked.
+        assert_eq!(ok_body(b"SSH-2.0 200 OK\r\n\r\nx"), None);
+        assert_eq!(ok_body(b"HTTP/1.0 200 OK\r\nno end"), None);
+        assert_eq!(ok_body(b""), None);
+        assert_eq!(
+            ok_body(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello"),
+            None
+        );
+    }
+}

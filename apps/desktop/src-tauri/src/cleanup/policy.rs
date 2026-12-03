@@ -3,8 +3,9 @@
 //! Kleari will move it now) are separate: a low risk never makes an item eligible by itself.
 //!
 //! Two checks apply to every item:
-//! - `assess` classifies it from what the scan observed (running apps, a lockfile, the last
-//!   commit, its age, its volume).
+//! - `assess` classifies it from what the scan observed (running apps, whether the project's
+//!   files are open, a lockfile, an item's age, its volume). A project's last-commit age is
+//!   shown to you but is not used here.
 //! - `within_bounds` confirms its path is one of the fixed places its kind may come from.
 //!   It runs again immediately before anything moves.
 
@@ -104,6 +105,8 @@ pub enum WhyNot {
     AppleCache,
     /// Delete simulators and runtimes in Xcode so it stays consistent.
     ManageInXcode,
+    /// Emulators and SDK packages are managed in Android Studio.
+    ManageInAndroidStudio,
     /// Large and old files are yours to decide about in Finder.
     UserFile,
     /// It's on another disk than the quarantine folder.
@@ -465,7 +468,7 @@ pub struct Facts<'a> {
     pub simulator_running: bool,
     /// For `node_modules`: whether a lockfile sits next to it.
     pub lockfile: bool,
-    /// For build folders: the project's last commit was within the active window.
+    /// For build folders: something in the project is open in an app now (not its commit age).
     pub project_active: bool,
     /// Days since anything inside changed (logs, temp) or since it was opened (old files).
     pub idle_days: u64,
@@ -777,6 +780,21 @@ fn assess_catalog(id: &str, facts: &Facts<'_>) -> Assessment {
             Eligibility::InspectOnly,
             WhyNot::ManageInXcode,
             vec![warn(E::SimulatorData)],
+        ),
+        // Emulator user data, and an SDK reinstalled through Android Studio's SDK Manager.
+        "androidAvd" => blocked(
+            Risk::Medium,
+            Certainty::High,
+            Eligibility::InspectOnly,
+            WhyNot::ManageInAndroidStudio,
+            vec![warn(E::LosesAppData)],
+        ),
+        "androidSdk" => blocked(
+            Risk::Medium,
+            Certainty::High,
+            Eligibility::InspectOnly,
+            WhyNot::ManageInAndroidStudio,
+            vec![ok(E::Toolchain), warn(E::ReinstallNeeded)],
         ),
         "xcodeDerivedData" => assess_kind(&Kind::DerivedData, facts),
         "xcodeArchives" => assess_kind(&Kind::Archive, facts),

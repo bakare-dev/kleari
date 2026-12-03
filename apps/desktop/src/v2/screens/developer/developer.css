@@ -243,3 +243,32 @@
   margin-left: 4px;
   font-size: 13px;
 }
+
+.dev-pill {
+  width: auto;
+  max-width: 280px;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dev-check-gap {
+  display: inline-block;
+  width: 13px;
+  flex-shrink: 0;
+}
+
+.dev-rules {
+  padding: 10px 14px;
+}
+
+.dev-rules summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.dev-rules ul {
+  margin: 8px 0 6px;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--mp-text-2, inherit);
+}

@@ -423,11 +423,30 @@ fn the_policy_separates_risk_from_eligibility() {
         Kind::OldFile,
         Kind::SimulatorDevice,
         Kind::Catalog("simulatorRuntimes"),
+        Kind::Catalog("androidAvd"),
+        Kind::Catalog("androidSdk"),
     ] {
         assert_eq!(
             policy::assess(&inspect, &facts("x")).eligibility,
             Eligibility::InspectOnly,
             "{inspect:?}"
+        );
+    }
+
+    // Android emulator data and the SDK are never offered; the caches are like other caches.
+    for id in ["androidAvd", "androidSdk"] {
+        assert_eq!(
+            policy::assess(&Kind::Catalog(id), &facts("x")).why_not,
+            Some(WhyNot::ManageInAndroidStudio),
+            "{id}"
+        );
+    }
+    for id in ["poetry", "cargoGit"] {
+        let cache = policy::assess(&Kind::Catalog(id), &facts("x"));
+        assert_eq!(
+            (cache.risk, cache.eligibility),
+            (Risk::Low, Eligibility::Eligible),
+            "{id}"
         );
     }
 

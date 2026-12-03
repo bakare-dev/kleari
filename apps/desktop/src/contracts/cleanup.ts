@@ -29,6 +29,7 @@ const whyNots = [
   "activeProject",
   "appleCache",
   "manageInXcode",
+  "manageInAndroidStudio",
   "userFile",
   "openInApp",
   "otherVolume",

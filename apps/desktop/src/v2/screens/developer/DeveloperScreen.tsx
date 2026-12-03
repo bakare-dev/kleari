@@ -10,7 +10,7 @@ import "./developer.css";
 
 /** How careful to be: low and check can be removed; Xcode-managed and active never can.
  * Cleanup decides again in Rust what may move. */
-export type DevRisk = "low" | "check" | "xcode" | "active";
+export type DevRisk = "low" | "check" | "xcode" | "active" | "info";
 
 export interface DevEntry {
   id: string;
@@ -32,6 +32,12 @@ export interface DevEntry {
   /** What Remove removes: the cache, or each of a project's build folders. Empty when the
    * backend couldn't identify it, so it can't be removed. */
   reviewIds: readonly string[];
+  /** Shown for information; Kleari never offers to remove it. */
+  inspectOnly?: boolean;
+  /** A project whose dependency folders are larger than the rest of it. */
+  largeDependencies?: boolean;
+  /** "No commits for N months", for a project quiet for 90 days or more; information only. */
+  quietNote?: string;
 }
 
 export type DockerView =
@@ -69,6 +75,7 @@ const riskPill: Record<DevRisk, { label: string; status: Status }> = {
   check: { label: "Check first", status: "warn" },
   xcode: { label: "Remove in Xcode", status: "muted" },
   active: { label: "Active project", status: "muted" },
+  info: { label: "Information only", status: "muted" },
 };
 
 const riskChips: readonly TypeChip[] = [
@@ -76,6 +83,7 @@ const riskChips: readonly TypeChip[] = [
   { value: "check", label: "Check first", tone: "orange" },
   { value: "xcode", label: "Remove in Xcode", tone: "gray" },
   { value: "active", label: "Active project", tone: "gray" },
+  { value: "info", label: "Information only", tone: "gray" },
 ];
 const toolchainSpec: ListFilterSpec<DevEntry> = {
   bytes: (entry) => entry.gb,
@@ -88,6 +96,9 @@ const projectSpec: ListFilterSpec<DevEntry> = { ...toolchainSpec, date: (entry) 
 
 /** Reclaiming Docker space is Docker's job; Kleari only shows the command (ADR-005). */
 const DOCKER_COMMAND = "docker system prune";
+
+const LARGE_DEPENDENCIES_TIP = "Its dependency folders are over 1 GB and more than twice the size of its other build folders; the project’s package manager can install them again.";
+const QUIET_TIP = "Based on the last commit only. It doesn’t mean the project is unused.";
 
 const views = ["toolchains", "projects"] as const;
 type View = (typeof views)[number];
@@ -176,6 +187,17 @@ export function DeveloperScreen(props: DeveloperScreenProps) {
         {(status.text || status.failed || status.note) && (
           <span role="status" className="v2-card-note dev-status">{status.failed ?? status.text ?? status.note}</span>
         )}
+        <details className="v2-card dev-rules">
+          <summary>How Kleari decides</summary>
+          <ul>
+            <li>Caches listed come from known tool locations.</li>
+            <li>A project needs a marker file, such as package.json or Cargo.toml.</li>
+            <li>Folders in use by an app are shown as active and can’t be chosen.</li>
+            <li>Docker is shown as totals only, and Kleari never removes Docker volumes.</li>
+            <li>Everything goes through a preview and quarantine before anything moves.</li>
+          </ul>
+          <span className="v2-card-note">Detection rules: see docs/developer-rules.md in the Kleari repository.</span>
+        </details>
         <section aria-label="Developer summary" className="v2-grid-4">
           <StatCard tone="indigo" icon="code" label="Developer files" value={props.developerGb === null ? "—" : size({ gb: props.developerGb, lowerBound: props.developerLowerBound })} sub={props.shareOfUsed ? `${props.shareOfUsed} of used space` : "Not scanned yet"} />
           <StatCard tone="green" icon="refresh" label="Rebuilds itself" value={props.rebuildsGb === null ? "—" : formatGb(props.rebuildsGb)} sub="Low risk" />
@@ -226,7 +248,11 @@ export function DeveloperScreen(props: DeveloperScreenProps) {
                     const pill = riskPill[entry.risk];
                     return (
                       <li key={entry.id} className={focused?.id === entry.id ? "focused" : ""}>
-                        <input type="checkbox" aria-label={`Select ${entry.name}`} checked={on} disabled={!can} onChange={() => toggle(entry)} style={{ opacity: can ? 1 : 0.4 }} />
+                        {entry.inspectOnly ? (
+                          <span className="dev-check-gap" aria-hidden="true" />
+                        ) : (
+                          <input type="checkbox" aria-label={`Select ${entry.name}`} checked={on} disabled={!can} onChange={() => toggle(entry)} style={{ opacity: can ? 1 : 0.4 }} />
+                        )}
                         <button type="button" className="dev-row-main" aria-pressed={focused?.id === entry.id} onClick={() => setFocus(entry.id)}>
                           <IconTile tone={entry.tone} icon={entry.icon} size={30} />
                           <span className="v2-row-text">
@@ -235,7 +261,15 @@ export function DeveloperScreen(props: DeveloperScreenProps) {
                           </span>
                         </button>
                         <span className="dev-size">{size(entry)}</span>
-                        <span className="dev-pill"><Pill status={pill.status}>{pill.label}</Pill></span>
+                        <span className="dev-pill">
+                          {entry.largeDependencies && (
+                            <span title={LARGE_DEPENDENCIES_TIP}><Pill status="muted">Large dependencies</Pill></span>
+                          )}
+                          {entry.quietNote && (
+                            <span title={QUIET_TIP}><Pill status="muted">{entry.quietNote}</Pill></span>
+                          )}
+                          <Pill status={pill.status}>{pill.label}</Pill>
+                        </span>
                       </li>
                     );
                   })}
@@ -264,6 +298,7 @@ export function DeveloperScreen(props: DeveloperScreenProps) {
                       ))}
                     </ul>
                   )}
+                  {focused.inspectOnly && <span className="v2-card-note">Shown for information; Kleari doesn’t remove this.</span>}
                   <span className="v2-mono v2-ellipsis dev-path">{focused.path}</span>
                 </section>
               )}
