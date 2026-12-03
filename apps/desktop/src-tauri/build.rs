@@ -43,7 +43,7 @@ fn main() {
             "reveal_quarantine_item",
             "choose_restore_folder",
             "get_settings",
-            "get_quick_actions",
+            "get_popover_layout",
             "set_preferences",
             "set_open_at_login",
             "request_notifications",

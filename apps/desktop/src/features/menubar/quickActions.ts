@@ -1,4 +1,4 @@
-// The popover's Quick Actions: the ids the Rust side stores (`get_quick_actions`) mapped to
+// The popover's Quick Actions: the ids the Rust side stores (`get_popover_layout`) mapped to
 // what each shows and does. Pure and dependency-light (types only) so Node can test it:
 // scripts/popover-quick-actions.test.mjs. None of these deletes or changes anything.
 
@@ -42,7 +42,7 @@ export const MAX_QUICK_ACTIONS = 6;
 
 const isKnown = (id: string): id is QuickActionId => (quickActionIds as readonly string[]).includes(id);
 
-/** Validates the `get_quick_actions` response: a short list of strings. Unknown ids are kept for `resolveQuickActions` to ignore. */
+/** Validates the `get_popover_layout` response: a short list of strings. Unknown ids are kept for `resolveQuickActions` to ignore. */
 export function parseQuickActions(payload: unknown): string[] {
   if (!Array.isArray(payload) || payload.length > 64) {
     throw new ContractError("$");

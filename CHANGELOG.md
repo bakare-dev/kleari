@@ -14,6 +14,8 @@ All notable user-facing changes to Kleari are documented here. This file follows
 - **Battery details, network state and recommendations in the popover.** Battery condition and cycle count (only when macOS reports them), power source and time estimates; the network row shows whether you are connected and on which interface; up to three recommendations, each with the measurement behind it.
 - **Choose your menu-bar quick actions** (Settings › Notifications): up to six of Large Files, Developer Cleanup, Recovery, Keyboard Lock, Quick Scan, Cleanup, Storage and Open Kleari.
 
+- **Make the menu bar yours** (Settings › Notifications): choose which of Storage, Memory, CPU and Battery show and in what order, reorder quick actions with Move up and Move down, pick a relaxed refresh (every 5 s, lighter on battery and CPU) and switch on a compact menu bar. Readings still run only while the popover is open.
+
 ### Changed
 
 - Opening the menu-bar popover no longer measures the Trash or looks through your apps; it reads only what it shows. Readings shared between the popover and the windows are sampled once, not repeatedly.

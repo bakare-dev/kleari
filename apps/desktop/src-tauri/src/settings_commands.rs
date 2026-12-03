@@ -18,7 +18,7 @@ use crate::history::{unix_time_ms, History};
 use crate::login_item::{self, LoginChange, LoginItem};
 use crate::notifications::{self, NotificationAccess};
 use crate::persistence::AccessState;
-use crate::preferences::{self, Loaded, Preferences, SaveError};
+use crate::preferences::{self, Loaded, PopoverRefresh, Preferences, SaveError};
 use crate::quarantine::QuarantineState;
 use crate::storage::{self, picker};
 use crate::system_monitor::display_path;
@@ -170,14 +170,33 @@ pub async fn get_settings(app: AppHandle) -> Result<SettingsState, CommandError>
         .map_err(blocking_failed)?
 }
 
-/// The popover's quick actions, in order: the saved ones, or the defaults when the history
-/// can't be read or holds nothing usable.
+/// What the popover shows and how: quick actions, cards, refresh pace and spacing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PopoverLayout {
+    pub quick_actions: Vec<String>,
+    pub cards: Vec<String>,
+    pub refresh: PopoverRefresh,
+    pub compact: bool,
+}
+
+impl PopoverLayout {
+    fn from_preferences(preferences: Preferences) -> Self {
+        Self {
+            quick_actions: preferences.quick_actions,
+            cards: preferences.popover_cards,
+            refresh: preferences.popover_refresh,
+            compact: preferences.popover_compact,
+        }
+    }
+}
+
+/// The popover's layout: the saved choices, or the defaults when the history can't be read
+/// or holds nothing usable.
 #[tauri::command]
-pub async fn get_quick_actions(app: AppHandle) -> Result<Vec<String>, CommandError> {
+pub async fn get_popover_layout(app: AppHandle) -> Result<PopoverLayout, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        preferences::load(&app.state::<History>().db)
-            .preferences
-            .quick_actions
+        PopoverLayout::from_preferences(preferences::load(&app.state::<History>().db).preferences)
     })
     .await
     .map_err(blocking_failed)
@@ -498,4 +517,36 @@ pub async fn clear_activity(app: AppHandle) -> Result<(), CommandError> {
     })
     .await
     .map_err(blocking_failed)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn popover_layout_comes_from_the_preferences() {
+        let defaults = PopoverLayout::from_preferences(Preferences::default());
+        assert_eq!(
+            defaults.quick_actions,
+            ["largeFiles", "developer", "quarantine", "keyboardLock"]
+        );
+        assert_eq!(defaults.cards, ["storage", "memory", "cpu", "battery"]);
+        assert_eq!(defaults.refresh, PopoverRefresh::Standard);
+        assert!(!defaults.compact);
+
+        let chosen = PopoverLayout::from_preferences(Preferences {
+            quick_actions: vec!["dashboard".to_owned()],
+            popover_cards: vec!["battery".to_owned(), "cpu".to_owned()],
+            popover_refresh: PopoverRefresh::Relaxed,
+            popover_compact: true,
+            ..Preferences::default()
+        });
+        assert_eq!(chosen.quick_actions, ["dashboard"]);
+        assert_eq!(chosen.cards, ["battery", "cpu"]);
+        let json = serde_json::to_value(&chosen).expect("json");
+        assert_eq!(json["quickActions"][0], "dashboard");
+        assert_eq!(json["cards"][1], "cpu");
+        assert_eq!(json["refresh"], "relaxed");
+        assert_eq!(json["compact"], true);
+    }
 }

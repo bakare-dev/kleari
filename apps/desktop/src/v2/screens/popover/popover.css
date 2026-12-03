@@ -513,3 +513,12 @@
     transform: none;
   }
 }
+
+/* An odd last card fills both columns. */
+.pop-gauge-span {
+  grid-column: 1 / -1;
+}
+
+.pop-insight-count {
+  display: block;
+}

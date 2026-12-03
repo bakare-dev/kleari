@@ -15,7 +15,8 @@ import { startPolling } from "../overview/metricsPoller";
 import { toErrorKind } from "../overview/useSystemMetrics";
 import type { Loadable } from "../system/systemView";
 import { buildPopover } from "./popoverView";
-import { parseQuickActions, resolveQuickActions } from "./quickActions";
+import { DEFAULT_LAYOUT, parsePopoverLayout, refreshIntervals, type PopoverLayout } from "./popoverLayout";
+import { resolveQuickActions } from "./quickActions";
 
 export interface PopoverLoaders {
   activity: () => Promise<SystemActivity>;
@@ -26,8 +27,8 @@ export interface PopoverLoaders {
   quarantine: () => Promise<QuarantineList>;
   // `glance` keeps opening the popover from walking the Trash or /Applications.
   issues: () => Promise<Issue[]>;
-  /** The ids of the Quick Actions to show, in order; unknown ones are ignored. */
-  quickActions: () => Promise<string[]>;
+  /** The popover's layout: Quick Action ids (unknown ones are ignored), cards, refresh and compact. */
+  layout: () => Promise<PopoverLayout>;
   open: (destination: MenuBarDestination) => Promise<void>;
   hide: () => Promise<void>;
   quit: () => Promise<void>;
@@ -42,17 +43,12 @@ const defaultLoaders: PopoverLoaders = {
   review: getCleanupReview,
   quarantine: listQuarantine,
   issues: () => call("get_issues", { glance: true }, parseIssues),
-  quickActions: () => call("get_quick_actions", {}, parseQuickActions),
+  layout: () => call("get_popover_layout", {}, parsePopoverLayout),
   open: openMain,
   hide: hidePopover,
   quit: quitKleari,
   lock: startKeyboardLock,
 };
-
-/** The popover samples slower than the System page (1 s): it is glanced at, not watched. */
-const POPOVER_ACTIVITY_INTERVAL_MS = 2_000;
-/** The process list is heavier to read than the live readings, so it is sampled less often. */
-const POPOVER_METRICS_INTERVAL_MS = 4_000;
 
 /** How long the menu bar's Clean keyboard locks for: Maintenance offers the other lengths. */
 const MENU_LOCK_SECONDS = 60;
@@ -137,14 +133,18 @@ function usePollWhileShown<T>(load: () => Promise<T>, intervalMs: number, open: 
  */
 export function usePopover(loaders: PopoverLoaders = defaultLoaders) {
   const shown = useShown();
-  const activity = usePollWhileShown(loaders.activity, POPOVER_ACTIVITY_INTERVAL_MS, shown > 0, true);
-  const metrics = usePollWhileShown(loaders.metrics, POPOVER_METRICS_INTERVAL_MS, shown > 0);
+  const layoutState = useReadWhenShown(loaders.layout, shown);
+  const layout = layoutState.status === "ready" ? layoutState.value : layoutState.status === "error" && layoutState.last ? layoutState.last : DEFAULT_LAYOUT;
+  // The popover samples slower than the System page (1 s): it is glanced at, not watched.
+  // A changed interval restarts the one poller through the effect's dependencies.
+  const { activityMs, metricsMs } = refreshIntervals(layout.refresh);
+  const activity = usePollWhileShown(loaders.activity, activityMs, shown > 0, true);
+  const metrics = usePollWhileShown(loaders.metrics, metricsMs, shown > 0);
   const details = useReadWhenShown(loaders.details, shown);
   const overview = useReadWhenShown(loaders.overview, shown);
   const review = useReadWhenShown(loaders.review, shown);
   const quarantine = useReadWhenShown(loaders.quarantine, shown);
   const issues = useReadWhenShown(loaders.issues, shown, true);
-  const quickActionIds = useReadWhenShown(loaders.quickActions, shown);
   const [failedAction, setFailedAction] = useState(false);
   const { open, hide, quit, lock } = loaders;
 
@@ -168,8 +168,10 @@ export function usePopover(loaders: PopoverLoaders = defaultLoaders) {
     data,
     /** An action could not reach Kleari; the popover says so. */
     failed: failedAction,
-    /** The configured Quick Actions; the defaults until the list is read or if it can't be. */
-    quickActions: resolveQuickActions(quickActionIds.status === "ready" ? quickActionIds.value : quickActionIds.status === "error" ? quickActionIds.last : null),
+    /** The configured layout; the defaults until it is read or if it can't be. */
+    layout,
+    /** The configured Quick Actions. */
+    quickActions: resolveQuickActions(layout.quickActions),
     go: (destination: MenuBarDestination) => run(() => open(destination)),
     quit: () => run(quit),
     /** Locks the keyboard for a minute; the main window shows the lock screen. If it can't

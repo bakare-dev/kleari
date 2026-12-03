@@ -1,3 +1,5 @@
+import { moveItem } from "./reorder.ts";
+
 /** Menu bar quick actions, as Rust validates them: ids from a fixed set, 1 to 6 entries,
  * no duplicates, order kept. */
 export const QUICK_ACTION_IDS = [
@@ -53,4 +55,8 @@ export function toggleQuickAction(current: readonly QuickActionId[], id: QuickAc
 /** The list as a copy when it is a valid saved list; `null` otherwise. */
 export function readQuickActions(value: unknown): QuickActionId[] | null {
   return Array.isArray(value) && quickActionsValid(value) ? [...value] : null;
+}
+
+export function moveQuickAction(current: readonly QuickActionId[], id: QuickActionId, by: -1 | 1): QuickActionId[] {
+  return moveItem(current, id, by);
 }

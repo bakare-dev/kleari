@@ -3,6 +3,7 @@ import { Glyph, type IconName } from "../../ui/icons";
 import { Button, IconTile, Pill, type Tone } from "../../ui/components";
 import { KMark, Wordmark } from "../../shell/brand";
 import { destinationHash, type MenuBarDestination } from "../../../lib/menubarIpc";
+import { arrangeCards, cardIds, type CardId } from "../../../features/menubar/popoverLayout";
 import type { QuickAction } from "../../../features/menubar/quickActions";
 import type { OverallStatus } from "../../../features/menubar/popoverStatus";
 import "./popover.css";
@@ -94,6 +95,10 @@ interface MenuBarPopoverProps {
   links: readonly PopoverLink[];
   /** The Quick Actions to show, in order. */
   quickActions: readonly QuickAction[];
+  /** The cards System Overview shows, in order. */
+  cards?: readonly CardId[];
+  /** Hides Resource Hogs and the insight details; Maintenance keeps its two buttons. */
+  compact?: boolean;
   /** The last action couldn't reach Kleari. */
   failed?: boolean;
   /** Opens the main window at `route` (and closes the popover). */
@@ -146,7 +151,7 @@ function usePopoverFit(onFit: ((height: number) => void) | undefined) {
  * and links: links open the matching screen in the main window. The only thing that starts
  * a scan is the Quick Scan button, and only when it is clicked.
  */
-export function MenuBarPopover({ status, gauges, network, hogs, insights, startup = null, maintenance, links, quickActions, failed = false, onGo, onQuit, onLockKeyboard, onFit }: MenuBarPopoverProps) {
+export function MenuBarPopover({ status, gauges, network, hogs, insights, startup = null, maintenance, links, quickActions, cards = cardIds, compact = false, failed = false, onGo, onQuit, onLockKeyboard, onFit }: MenuBarPopoverProps) {
   const [hogTab, setHogTab] = useState<"cpu" | "memory">("cpu");
   const shownInsights = insights.slice(0, MAX_INSIGHTS);
   const link = (route: MenuBarDestination) => ({
@@ -158,6 +163,7 @@ export function MenuBarPopover({ status, gauges, network, hogs, insights, startu
   });
   const fit = usePopoverFit(onFit);
   const rows = hogs[hogTab];
+  const arranged = arrangeCards(gauges, cards);
   return (
     <section ref={fit.panel} className="pop pop-window" aria-labelledby="pop-title">
       <div className="pop-head">
@@ -173,8 +179,8 @@ export function MenuBarPopover({ status, gauges, network, hogs, insights, startu
         <div ref={fit.cards} className="pop-cards">
         <section className="pop-section" aria-label="System overview">
           <div className="pop-gauges">
-            {gauges.map((gauge) => (
-              <a key={gauge.label} className={`pop-tile pop-gauge tone-${gauge.tone}`} aria-label={[`${gauge.label}: ${gauge.value}`, ...gauge.lines].join(". ")} {...link(gauge.route)}>
+            {arranged.map(({ card: gauge, span }) => (
+              <a key={gauge.label} className={`pop-tile pop-gauge tone-${gauge.tone}${span ? " pop-gauge-span" : ""}`} aria-label={[`${gauge.label}: ${gauge.value}`, ...gauge.lines].join(". ")} {...link(gauge.route)}>
                 <span className="pop-gauge-head">
                   <IconTile tone={gauge.tone} icon={gauge.icon} size={22} glow />
                   <span className="v2-muted pop-gauge-label">{gauge.label}</span>
@@ -201,6 +207,7 @@ export function MenuBarPopover({ status, gauges, network, hogs, insights, startu
             </span>
           )}
         </a>
+        {!compact && (
         <section className="pop-tile pop-hogs" aria-labelledby="pop-hogs-title">
           <div className="pop-hogs-head">
             <h3 id="pop-hogs-title" className="pop-section-title">Resource Hogs</h3>
@@ -224,7 +231,13 @@ export function MenuBarPopover({ status, gauges, network, hogs, insights, startu
           {rows.length > 0 && hogs.note && <p className="v2-row-sub v2-wrap pop-hogs-note">{hogs.note}</p>}
           <a className="pop-more v2-link" {...link("processes")}>Inspect in Processes</a>
         </section>
-        {shownInsights.length > 0 && (
+        )}
+        {compact && insights.length > 0 && (
+          <a className="pop-tile pop-more v2-link pop-insight-count" {...link("dashboard")}>
+            {insights.length === 1 ? "1 insight" : `${insights.length} insights`} · View all
+          </a>
+        )}
+        {!compact && shownInsights.length > 0 && (
           <section className="pop-tile pop-links pop-insights" aria-labelledby="pop-insights-title">
             <h3 id="pop-insights-title" className="pop-section-title pop-insights-title">Insights</h3>
             {shownInsights.map((insight) => (
@@ -245,12 +258,14 @@ export function MenuBarPopover({ status, gauges, network, hogs, insights, startu
         )}
         <section className="pop-tile pop-scan" aria-labelledby="pop-maintenance-title">
           <h3 id="pop-maintenance-title" className="pop-section-title">Maintenance</h3>
+          {!compact && (<>
           <span className="v2-row-text">
             <span className="v2-row-title">{maintenance.findings ?? maintenance.lastScan}</span>
             {maintenance.findings && <span className="v2-row-sub v2-wrap">{maintenance.lastScan}</span>}
             {maintenance.reclaimable && <span className="v2-row-sub v2-wrap">{maintenance.reclaimable}</span>}
           </span>
           <p className="v2-row-sub v2-wrap pop-scan-sub">Scans only read. Nothing is removed without your approval.</p>
+          </>)}
           <div className="pop-scan-actions">
             <Button variant="primary" onClick={() => onGo("quickScan")}>Quick Scan</Button>
             <Button variant="soft" disabled={!maintenance.canReview} title={maintenance.canReview ? undefined : "Run a scan to find items to review"} onClick={() => onGo("review")}>Review cleanup</Button>

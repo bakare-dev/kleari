@@ -4,6 +4,7 @@
 
 import { scanModes, type ScanMode, type ScanOptionsInput } from "./cleanup";
 import { readQuickActions, type QuickActionId } from "../features/settings/quickActions";
+import { readPopoverCards, readPopoverRefresh, type PopoverCardId, type PopoverRefresh } from "../features/settings/popoverCards";
 import { ContractError, nonNegativeInteger, oneOf, record } from "./systemMetrics";
 
 export interface Preferences {
@@ -45,6 +46,12 @@ export interface Preferences {
   scanSchedule: ScanSchedule;
   /** Menu bar quick actions: 1 to 6 distinct ids, in the order shown. */
   quickActions: QuickActionId[];
+  /** Menu bar cards: 1 to 4 distinct ids, in the order shown. */
+  popoverCards: PopoverCardId[];
+  /** How often the menu bar window reads, while it is open. */
+  popoverRefresh: PopoverRefresh;
+  /** The menu bar window hides the busiest apps and recommendation details. */
+  popoverCompact: boolean;
 }
 
 export const scheduleFrequencies = ["off", "daily", "weekly"] as const;
@@ -183,6 +190,9 @@ function preferences(value: unknown, field: string): Preferences {
     betaUpdates: fields.betaUpdates === null ? null : boolean(fields.betaUpdates, `${field}.betaUpdates`),
     scanSchedule: scanSchedule(fields.scanSchedule, `${field}.scanSchedule`),
     quickActions: parseQuickActions(fields.quickActions, `${field}.quickActions`),
+    popoverCards: parsePopoverCards(fields.popoverCards, `${field}.popoverCards`),
+    popoverRefresh: parsePopoverRefresh(fields.popoverRefresh, `${field}.popoverRefresh`),
+    popoverCompact: boolean(fields.popoverCompact, `${field}.popoverCompact`),
   };
 }
 
@@ -192,6 +202,22 @@ export function parseQuickActions(value: unknown, field: string): QuickActionId[
     throw new ContractError(field);
   }
   return actions;
+}
+
+export function parsePopoverCards(value: unknown, field: string): PopoverCardId[] {
+  const cards = readPopoverCards(value);
+  if (cards === null) {
+    throw new ContractError(field);
+  }
+  return cards;
+}
+
+export function parsePopoverRefresh(value: unknown, field: string): PopoverRefresh {
+  const refresh = readPopoverRefresh(value);
+  if (refresh === null) {
+    throw new ContractError(field);
+  }
+  return refresh;
 }
 
 function bounded(value: unknown, max: number, field: string): number {

@@ -78,6 +78,38 @@ pub struct Preferences {
     /// The popover's quick actions, in order: 1 to 6 distinct ids from `QUICK_ACTION_IDS`.
     #[serde(default = "default_quick_actions")]
     pub quick_actions: Vec<String>,
+    /// The popover's cards, in display order: 1 to 4 distinct ids from `POPOVER_CARD_IDS`.
+    #[serde(default = "default_popover_cards")]
+    pub popover_cards: Vec<String>,
+    /// How often the popover refreshes its readings while open.
+    #[serde(default)]
+    pub popover_refresh: PopoverRefresh,
+    /// The popover uses tighter spacing.
+    #[serde(default)]
+    pub popover_compact: bool,
+}
+
+/// How often the open popover refreshes its readings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PopoverRefresh {
+    #[default]
+    Standard,
+    Relaxed,
+}
+
+/// The ids a popover card can have.
+pub const POPOVER_CARD_IDS: [&str; 4] = ["storage", "memory", "cpu", "battery"];
+
+pub fn default_popover_cards() -> Vec<String> {
+    POPOVER_CARD_IDS.map(str::to_owned).to_vec()
+}
+
+fn popover_cards_valid(cards: &[String]) -> bool {
+    (1..=POPOVER_CARD_IDS.len()).contains(&cards.len())
+        && cards.iter().enumerate().all(|(index, id)| {
+            POPOVER_CARD_IDS.contains(&id.as_str()) && !cards[..index].contains(id)
+        })
 }
 
 /// The ids a quick action can have; the popover knows what each one does.
@@ -198,6 +230,9 @@ impl Default for Preferences {
             storage_attention_gb: default_attention_gb(),
             storage_critical_gb: default_critical_gb(),
             quick_actions: default_quick_actions(),
+            popover_cards: default_popover_cards(),
+            popover_refresh: PopoverRefresh::default(),
+            popover_compact: false,
         }
     }
 }
@@ -242,7 +277,7 @@ impl Preferences {
     }
 
     /// Only the values the Settings page offers: sizes in steps of 10 MB up to 500, up to 90
-    /// days, up to 100 GB, 1 to 6 distinct quick actions, Storage Watch limits of 1 to 1000 GB (critical below attention), and activity kept for 30 to 360 days in steps of 30, or a year.
+    /// days, up to 100 GB, 1 to 6 distinct quick actions, 1 to 4 distinct popover cards, Storage Watch limits of 1 to 1000 GB (critical below attention), and activity kept for 30 to 360 days in steps of 30, or a year.
     pub fn valid(&self) -> bool {
         let retention = self.retention_days == 365
             || (30..=360).contains(&self.retention_days) && self.retention_days.is_multiple_of(30);
@@ -257,6 +292,7 @@ impl Preferences {
             && self.storage_critical_gb < self.storage_attention_gb
             && self.storage_attention_gb <= 1000
             && quick_actions_valid(&self.quick_actions)
+            && popover_cards_valid(&self.popover_cards)
     }
 
     /// Whether update checks include betas: as chosen, or until then, whether this build is
@@ -475,5 +511,46 @@ mod tests {
             "storage"
         ])
         .valid());
+    }
+
+    #[test]
+    fn popover_options_default_and_old_saved_preferences() {
+        let defaults = Preferences::default();
+        assert_eq!(
+            defaults.popover_cards,
+            ["storage", "memory", "cpu", "battery"]
+        );
+        assert_eq!(defaults.popover_refresh, PopoverRefresh::Standard);
+        assert!(!defaults.popover_compact);
+        assert!(defaults.valid());
+        let mut stored = serde_json::to_value(&defaults).expect("json");
+        assert_eq!(stored["popoverRefresh"], "standard");
+        assert_eq!(stored["popoverCompact"], false);
+        let object = stored.as_object_mut().expect("object");
+        for key in ["popoverCards", "popoverRefresh", "popoverCompact"] {
+            object.remove(key);
+        }
+        let old: Preferences = serde_json::from_value(stored).expect("old shape still loads");
+        assert_eq!(old, defaults);
+        let relaxed: PopoverRefresh = serde_json::from_str("\"relaxed\"").expect("relaxed");
+        assert_eq!(relaxed, PopoverRefresh::Relaxed);
+        assert!(serde_json::from_str::<PopoverRefresh>("\"Relaxed\"").is_err());
+    }
+
+    #[test]
+    fn popover_cards_are_checked() {
+        let with = |ids: &[&str]| Preferences {
+            popover_cards: ids.iter().map(|id| (*id).to_owned()).collect(),
+            ..Preferences::default()
+        };
+        assert!(with(&["cpu"]).valid());
+        let reordered = with(&["battery", "cpu", "memory", "storage"]);
+        assert!(reordered.valid());
+        assert_eq!(reordered.popover_cards[0], "battery");
+        assert!(!with(&[]).valid());
+        assert!(!with(&["cpu", "cpu"]).valid());
+        assert!(!with(&["cpu", "disk"]).valid());
+        assert!(!with(&["CPU"]).valid());
+        assert!(!with(&["storage", "memory", "cpu", "battery", "storage"]).valid());
     }
 }

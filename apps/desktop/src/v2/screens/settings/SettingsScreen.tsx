@@ -6,7 +6,8 @@ import type { AppearancePreference, AppearanceStorageStatus } from "../../../fea
 import type { AccessFolder, FolderSource, LoginItem, NotificationAccess, Preferences, ScanSchedule, ScheduleFrequency, ScheduleStatus, SettingsState, Uninstalled } from "../../../contracts/settings";
 import type { ScanMode } from "../../../contracts/cleanup";
 import { STORAGE_CRITICAL_DEFAULT_GB, STORAGE_ATTENTION_DEFAULT_GB, STORAGE_MAX_GB, STORAGE_MIN_GB, storageThresholdProblem } from "../../../features/settings/storageWatch";
-import { QUICK_ACTIONS_DEFAULT, QUICK_ACTION_IDS, toggleQuickAction, type QuickActionId } from "../../../features/settings/quickActions";
+import { QUICK_ACTIONS_DEFAULT, QUICK_ACTION_IDS, moveQuickAction, toggleQuickAction, type QuickActionId } from "../../../features/settings/quickActions";
+import { POPOVER_CARDS_DEFAULT, POPOVER_CARD_IDS, moveCard, readPopoverRefresh, toggleCard, type PopoverCardId } from "../../../features/settings/popoverCards";
 import type { NotificationKey, UninstallOutcome } from "../../../features/settings/useSettings";
 import { COPYRIGHT, DISCLAIMER_SHORT, legalDocuments } from "../../../features/legal/legal";
 import { openLegalDocument, reportProblem, showLog } from "../../../lib/legalIpc";
@@ -138,6 +139,23 @@ const quickActionText: Record<QuickActionId, { label: string; sub: string }> = {
   storage: { label: "Storage", sub: "Open Storage" },
   dashboard: { label: "Open Kleari", sub: "Open the main window" },
 };
+
+const popoverCardText: Record<PopoverCardId, { label: string; sub: string }> = {
+  storage: { label: "Storage", sub: "Free space on your Mac" },
+  memory: { label: "Memory", sub: "Memory in use and pressure" },
+  cpu: { label: "CPU", sub: "Processor load" },
+  battery: { label: "Battery", sub: "Charge and power source" },
+};
+
+/** Move up / Move down for one row of an ordered list; the ends are disabled. */
+function MoveButtons({ name, index, count, disabled, onMove }: { name: string; index: number; count: number; disabled: boolean; onMove: (by: -1 | 1) => void }) {
+  return (
+    <span className="set-move">
+      <Button variant="soft" size="sm" aria-label={`Move ${name} up`} disabled={disabled || index === 0} onClick={() => onMove(-1)}>Up</Button>
+      <Button variant="soft" size="sm" aria-label={`Move ${name} down`} disabled={disabled || index === count - 1} onClick={() => onMove(1)}>Down</Button>
+    </span>
+  );
+}
 
 function Badge({ status, children }: { status: Status; children: ReactNode }) {
   return <span className={`v2-pill v2-pill-${status} set-badge`}>{children}</span>;
@@ -326,6 +344,19 @@ export function SettingsScreen(props: SettingsScreenProps) {
       set("quickActions", [...toggled.actions]);
     }
   };
+  const [cardHint, setCardHint] = useState<string | null>(null);
+  const toggleCardPref = (id: PopoverCardId) => {
+    if (!preferences) {
+      return;
+    }
+    const toggled = toggleCard(preferences.popoverCards, id);
+    setCardHint(toggled.hint);
+    if (toggled.hint === null) {
+      set("popoverCards", [...toggled.cards]);
+    }
+  };
+  const quickOrder = preferences ? [...preferences.quickActions, ...QUICK_ACTION_IDS.filter((id) => !preferences.quickActions.includes(id))] : [...QUICK_ACTION_IDS];
+  const cardOrder = preferences ? [...preferences.popoverCards, ...POPOVER_CARD_IDS.filter((id) => !preferences.popoverCards.includes(id))] : [...POPOVER_CARD_IDS];
   const storageProblem = preferences ? storageThresholdProblem(preferences.storageAttentionGb, preferences.storageCriticalGb) : null;
   const storageStepper = (key: "storageAttentionGb" | "storageCriticalGb", label: string) => {
     const value = preferences?.[key] ?? 0;
@@ -429,11 +460,14 @@ export function SettingsScreen(props: SettingsScreenProps) {
                   control={<Switch label="Show in menu bar" checked={preferences?.menuBar ?? true} disabled={!preferences} onChange={(on) => set("menuBar", on)} />}
                 />
               </Group>
-              <Group title="Menu bar quick actions" note="Choose 1 to 6 shortcuts for the menu bar window. They appear in the order you check them.">
+              <Group title="Menu bar quick actions" note="Choose 1 to 6 shortcuts for the menu bar window. Use Move up and Move down to set their order.">
                 <fieldset className="set-quick">
                   <legend className="set-row-label">Menu bar quick actions</legend>
-                  {QUICK_ACTION_IDS.map((id) => (
-                    <label key={id} className="set-row set-quick-row">
+                  {quickOrder.map((id) => {
+                    const checkedIndex = preferences?.quickActions.indexOf(id) ?? -1;
+                    return (
+                    <div key={id} className="set-quick-item">
+                    <label className="set-row set-quick-row">
                       <input
                         type="checkbox"
                         checked={preferences?.quickActions.includes(id) ?? false}
@@ -445,13 +479,82 @@ export function SettingsScreen(props: SettingsScreenProps) {
                         <span className="set-row-sub">{quickActionText[id].sub}</span>
                       </span>
                     </label>
-                  ))}
+                    {checkedIndex >= 0 && preferences && (
+                      <MoveButtons
+                        name={quickActionText[id].label}
+                        index={checkedIndex}
+                        count={preferences.quickActions.length}
+                        disabled={false}
+                        onMove={(by) => set("quickActions", moveQuickAction(preferences.quickActions, id, by))}
+                      />
+                    )}
+                    </div>
+                    );
+                  })}
                 </fieldset>
                 {quickHint && <div role="status" className="set-note set-error">{quickHint}</div>}
                 <Row
                   label="Reset to default"
                   sub="Large Files, Developer Cleanup, Recovery and Keyboard Lock"
                   control={<Button variant="soft" size="sm" disabled={!preferences} onClick={() => { setQuickHint(null); set("quickActions", [...QUICK_ACTIONS_DEFAULT]); }}>Reset to default</Button>}
+                />
+              </Group>
+              <Group title="Menu bar cards" note="Choose which cards the menu bar window shows, and their order. Readings only run while the menu bar window is open.">
+                <fieldset className="set-quick">
+                  <legend className="set-row-label">Menu bar cards</legend>
+                  {cardOrder.map((id) => {
+                    const checkedIndex = preferences?.popoverCards.indexOf(id) ?? -1;
+                    return (
+                      <div key={id} className="set-quick-item">
+                        <label className="set-row set-quick-row">
+                          <input type="checkbox" checked={checkedIndex >= 0} disabled={!preferences} onChange={() => toggleCardPref(id)} />
+                          <span className="v2-row-text">
+                            <span className="set-row-label">{popoverCardText[id].label}</span>
+                            <span className="set-row-sub">{popoverCardText[id].sub}</span>
+                          </span>
+                        </label>
+                        {checkedIndex >= 0 && preferences && (
+                          <MoveButtons
+                            name={popoverCardText[id].label}
+                            index={checkedIndex}
+                            count={preferences.popoverCards.length}
+                            disabled={false}
+                            onMove={(by) => set("popoverCards", moveCard(preferences.popoverCards, id, by))}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </fieldset>
+                {cardHint && <div role="status" className="set-note set-error">{cardHint}</div>}
+                <Row
+                  label="Reset to default"
+                  sub="Storage, Memory, CPU and Battery"
+                  control={<Button variant="soft" size="sm" disabled={!preferences} onClick={() => { setCardHint(null); set("popoverCards", [...POPOVER_CARDS_DEFAULT]); }}>Reset to default</Button>}
+                />
+              </Group>
+              <Group title="Menu bar refresh" note="Readings only run while the menu bar window is open.">
+                <Row
+                  label="Menu bar refresh"
+                  sub="How often the open menu bar window updates"
+                  control={
+                    <Select
+                      label="Menu bar refresh"
+                      value={preferences?.popoverRefresh ?? "standard"}
+                      options={[{ value: "standard", label: "Standard (every 2 s)" }, { value: "relaxed", label: "Relaxed (every 5 s, lighter on battery and CPU)" }]}
+                      onChange={(value) => {
+                        const refresh = readPopoverRefresh(value);
+                        if (refresh !== null) {
+                          set("popoverRefresh", refresh);
+                        }
+                      }}
+                    />
+                  }
+                />
+                <Row
+                  label="Compact menu bar"
+                  sub="Hides the busiest apps and recommendation details"
+                  control={<Switch label="Compact menu bar" checked={preferences?.popoverCompact ?? false} disabled={!preferences} onChange={(on) => set("popoverCompact", on)} />}
                 />
               </Group>
               <Group title="Look" note={appearanceNote}>

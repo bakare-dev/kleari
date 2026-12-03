@@ -221,3 +221,20 @@
 .set-quick-row {
   cursor: pointer;
 }
+
+.set-quick-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.set-quick-item .set-quick-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.set-move {
+  display: inline-flex;
+  gap: 6px;
+  flex: none;
+}
