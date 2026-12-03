@@ -30,6 +30,7 @@ All notable user-facing changes to Kleari are documented here. This file follows
 ### Changed
 
 - The menu-bar popover is wider and split into Overview, Activity and Actions tabs, so it is much shorter.
+- The menu-bar popover now opens on whichever desktop you click its icon, including over full-screen apps.
 - **Developer:** when Android Studio isn't installed, you can remove the Android SDK after checking it; Android emulators stay for information only.
 - A Cleanup scan, yours or a scheduled one, and a move, restore or delete no longer run at the same time; Kleari asks you to wait for the one already running.
 - **Smart Scan.** The Cleanup page's guided scan is now called Smart Scan. Findings show how confident Kleari is about what each item is, and a folder and the files inside it are counted once, not twice.
