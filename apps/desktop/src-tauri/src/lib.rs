@@ -207,6 +207,7 @@ pub fn run() {
             cleanup_commands::reveal_quarantine_item,
             cleanup_commands::choose_restore_folder,
             settings_commands::get_settings,
+            settings_commands::get_quick_actions,
             settings_commands::set_preferences,
             settings_commands::set_open_at_login,
             settings_commands::request_notifications,

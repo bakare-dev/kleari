@@ -14,7 +14,7 @@ use crate::persistence::{Database, Unavailable};
 const KEY: &str = "preferences.v1";
 const DAY_MS: u64 = 86_400_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Preferences {
     /// The mode Cleanup starts with.
@@ -75,6 +75,36 @@ pub struct Preferences {
     /// Storage Watch: the startup disk is critical below this many GB free.
     #[serde(default = "default_critical_gb")]
     pub storage_critical_gb: u32,
+    /// The popover's quick actions, in order: 1 to 6 distinct ids from `QUICK_ACTION_IDS`.
+    #[serde(default = "default_quick_actions")]
+    pub quick_actions: Vec<String>,
+}
+
+/// The ids a quick action can have; the popover knows what each one does.
+pub const QUICK_ACTION_IDS: [&str; 8] = [
+    "largeFiles",
+    "developer",
+    "quarantine",
+    "keyboardLock",
+    "quickScan",
+    "cleanup",
+    "storage",
+    "dashboard",
+];
+
+const MAX_QUICK_ACTIONS: usize = 6;
+
+pub fn default_quick_actions() -> Vec<String> {
+    ["largeFiles", "developer", "quarantine", "keyboardLock"]
+        .map(str::to_owned)
+        .to_vec()
+}
+
+fn quick_actions_valid(actions: &[String]) -> bool {
+    (1..=MAX_QUICK_ACTIONS).contains(&actions.len())
+        && actions.iter().enumerate().all(|(index, id)| {
+            QUICK_ACTION_IDS.contains(&id.as_str()) && !actions[..index].contains(id)
+        })
 }
 
 const fn default_attention_gb() -> u32 {
@@ -167,6 +197,7 @@ impl Default for Preferences {
             disclaimer_seen: 0,
             storage_attention_gb: default_attention_gb(),
             storage_critical_gb: default_critical_gb(),
+            quick_actions: default_quick_actions(),
         }
     }
 }
@@ -211,7 +242,7 @@ impl Preferences {
     }
 
     /// Only the values the Settings page offers: sizes in steps of 10 MB up to 500, up to 90
-    /// days, up to 100 GB, Storage Watch limits of 1 to 1000 GB (critical below attention), and activity kept for 30 to 360 days in steps of 30, or a year.
+    /// days, up to 100 GB, 1 to 6 distinct quick actions, Storage Watch limits of 1 to 1000 GB (critical below attention), and activity kept for 30 to 360 days in steps of 30, or a year.
     pub fn valid(&self) -> bool {
         let retention = self.retention_days == 365
             || (30..=360).contains(&self.retention_days) && self.retention_days.is_multiple_of(30);
@@ -225,6 +256,7 @@ impl Preferences {
             && self.storage_critical_gb >= 1
             && self.storage_critical_gb < self.storage_attention_gb
             && self.storage_attention_gb <= 1000
+            && quick_actions_valid(&self.quick_actions)
     }
 
     /// Whether update checks include betas: as chosen, or until then, whether this build is
@@ -269,7 +301,7 @@ pub fn inside_excluded(path: &Path, excluded: &[PathBuf]) -> bool {
 }
 
 /// What was read: the preferences in effect, and whether the stored ones had to be replaced.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Loaded {
     pub preferences: Preferences,
@@ -367,19 +399,19 @@ mod tests {
             (20, 10)
         );
         // Saved by an older Kleari, without the limits.
-        let mut stored = serde_json::to_value(defaults).expect("json");
+        let mut stored = serde_json::to_value(&defaults).expect("json");
         let fields = stored.as_object_mut().expect("object");
         fields.remove("storageAttentionGb");
         fields.remove("storageCriticalGb");
         let old: Preferences = serde_json::from_value(stored).expect("old shape still loads");
         assert_eq!(old, defaults);
-        let json = serde_json::to_value(defaults).expect("json");
+        let json = serde_json::to_value(&defaults).expect("json");
         assert_eq!(json["storageAttentionGb"], 20);
         assert_eq!(json["storageCriticalGb"], 10);
         let with = |attention, critical| Preferences {
             storage_attention_gb: attention,
             storage_critical_gb: critical,
-            ..defaults
+            ..defaults.clone()
         };
         assert!(with(1000, 999).valid());
         assert!(with(2, 1).valid());
@@ -387,5 +419,61 @@ mod tests {
         assert!(!with(10, 20).valid());
         assert!(!with(20, 0).valid());
         assert!(!with(1001, 10).valid());
+    }
+
+    #[test]
+    fn quick_actions_default_and_old_saved_preferences() {
+        let defaults = Preferences::default();
+        assert_eq!(
+            defaults.quick_actions,
+            ["largeFiles", "developer", "quarantine", "keyboardLock"]
+        );
+        assert!(defaults.valid());
+        assert_eq!(
+            serde_json::to_value(&defaults).expect("json")["quickActions"][3],
+            "keyboardLock"
+        );
+        let mut stored = serde_json::to_value(&defaults).expect("json");
+        stored
+            .as_object_mut()
+            .expect("object")
+            .remove("quickActions");
+        let old: Preferences = serde_json::from_value(stored).expect("old shape still loads");
+        assert_eq!(old, defaults);
+    }
+
+    #[test]
+    fn quick_actions_are_checked() {
+        let with = |ids: &[&str]| Preferences {
+            quick_actions: ids.iter().map(|id| (*id).to_owned()).collect(),
+            ..Preferences::default()
+        };
+        assert!(with(&["dashboard"]).valid());
+        let reordered = with(&["storage", "cleanup", "quickScan"]);
+        assert!(reordered.valid());
+        assert_eq!(reordered.quick_actions[0], "storage");
+        assert!(with(&[
+            "largeFiles",
+            "developer",
+            "quarantine",
+            "keyboardLock",
+            "quickScan",
+            "cleanup"
+        ])
+        .valid());
+        assert!(!with(&["storage", "storage"]).valid());
+        assert!(!with(&["storage", "nope"]).valid());
+        assert!(!with(&["Storage"]).valid());
+        assert!(!with(&[]).valid());
+        assert!(!with(&[
+            "largeFiles",
+            "developer",
+            "quarantine",
+            "keyboardLock",
+            "quickScan",
+            "cleanup",
+            "storage"
+        ])
+        .valid());
     }
 }

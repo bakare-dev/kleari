@@ -202,3 +202,22 @@
   padding: 8px 14px 12px;
   color: var(--mp-danger-text);
 }
+
+.set-quick {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.set-quick legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.set-quick-row {
+  cursor: pointer;
+}

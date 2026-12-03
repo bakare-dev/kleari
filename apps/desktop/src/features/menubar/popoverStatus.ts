@@ -3,7 +3,7 @@
 
 import type { Issue, IssueKind } from "../../contracts/issues";
 import type { BatteryReading, Reading } from "../../contracts/systemMetrics";
-import type { MemoryPressure } from "../../contracts/systemPage";
+import type { BatteryHealth, MemoryPressure } from "../../contracts/systemPage";
 
 export type StatusKind = "checking" | "good" | "attention" | "critical";
 
@@ -42,7 +42,7 @@ export function overallStatus(input: {
 const GB = 1_000_000_000;
 
 /** Decimal gigabytes without a needless ".0": "8.2 GB", "20 GB". */
-function gb(bytes: number | null): string {
+export function gb(bytes: number | null): string {
   const figure = (bytes ?? 0) / GB;
   return `${figure >= 100 ? Math.round(figure) : Number(figure.toFixed(1))} GB`;
 }
@@ -179,18 +179,43 @@ const stateText: Record<BatteryReading["state"], string> = {
   discharging: "On battery",
 };
 
-/** The Battery card; the time is an estimate and shown only when macOS provides one. */
-export function batteryCard(reading: Reading<BatteryReading> | null): BatteryCard {
+const powerText: Record<BatteryReading["powerSource"], string> = { battery: "Power source: Battery", ac: "Power source: AC adapter" };
+
+/**
+ * macOS's own condition and cycle count, as one line; each part only when macOS reported it.
+ * The condition is never worked out from the charge or the cycle count.
+ */
+export function batteryHealthLine(health: Reading<BatteryHealth> | null): string | null {
+  if (health === null || health.status !== "available") {
+    return null;
+  }
+  const { serviceRecommended, cycleCount } = health.value;
+  const parts = [
+    `Condition: ${serviceRecommended ? "Service recommended" : "Normal"}`,
+    cycleCount === null ? null : `${cycleCount.toLocaleString("en-US")} ${cycleCount === 1 ? "cycle" : "cycles"}`,
+  ];
+  return parts.filter((part): part is string => part !== null).join(" · ");
+}
+
+/**
+ * The Battery card. The time is an estimate shown only when macOS provides one; condition
+ * and cycles come from the battery health reading and are left out when it is unavailable.
+ */
+export function batteryCard(reading: Reading<BatteryReading> | null, health: Reading<BatteryHealth> | null = null): BatteryCard {
   if (reading === null || (reading.status === "unavailable" && reading.reason !== "notPresent")) {
     return { value: "Measuring…", lines: [], percent: null };
   }
   if (reading.status === "unavailable") {
     return { value: "No battery", lines: [], percent: null };
   }
-  const { chargePercent, state, minutesRemaining } = reading.value;
-  const lines = [stateText[state]];
+  const { chargePercent, state, minutesRemaining, powerSource } = reading.value;
+  const lines = [stateText[state], powerText[powerSource]];
   if (minutesRemaining !== null && (state === "charging" || state === "discharging")) {
-    lines.push(`About ${duration(minutesRemaining)} ${state === "charging" ? "until full" : "remaining"} (estimate)`);
+    lines.push(`About ${duration(minutesRemaining)} ${state === "charging" ? "until full" : "left"} (estimate)`);
+  }
+  const healthLine = batteryHealthLine(health);
+  if (healthLine !== null) {
+    lines.push(healthLine);
   }
   return { value: `${Math.round(chargePercent)}%`, lines, percent: Math.round(chargePercent) };
 }

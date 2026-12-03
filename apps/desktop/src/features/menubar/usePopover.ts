@@ -15,6 +15,7 @@ import { startPolling } from "../overview/metricsPoller";
 import { toErrorKind } from "../overview/useSystemMetrics";
 import type { Loadable } from "../system/systemView";
 import { buildPopover } from "./popoverView";
+import { parseQuickActions, resolveQuickActions } from "./quickActions";
 
 export interface PopoverLoaders {
   activity: () => Promise<SystemActivity>;
@@ -25,6 +26,8 @@ export interface PopoverLoaders {
   quarantine: () => Promise<QuarantineList>;
   // `glance` keeps opening the popover from walking the Trash or /Applications.
   issues: () => Promise<Issue[]>;
+  /** The ids of the Quick Actions to show, in order; unknown ones are ignored. */
+  quickActions: () => Promise<string[]>;
   open: (destination: MenuBarDestination) => Promise<void>;
   hide: () => Promise<void>;
   quit: () => Promise<void>;
@@ -39,6 +42,7 @@ const defaultLoaders: PopoverLoaders = {
   review: getCleanupReview,
   quarantine: listQuarantine,
   issues: () => call("get_issues", { glance: true }, parseIssues),
+  quickActions: () => call("get_quick_actions", {}, parseQuickActions),
   open: openMain,
   hide: hidePopover,
   quit: quitKleari,
@@ -140,6 +144,7 @@ export function usePopover(loaders: PopoverLoaders = defaultLoaders) {
   const review = useReadWhenShown(loaders.review, shown);
   const quarantine = useReadWhenShown(loaders.quarantine, shown);
   const issues = useReadWhenShown(loaders.issues, shown, true);
+  const quickActionIds = useReadWhenShown(loaders.quickActions, shown);
   const [failedAction, setFailedAction] = useState(false);
   const { open, hide, quit, lock } = loaders;
 
@@ -163,6 +168,8 @@ export function usePopover(loaders: PopoverLoaders = defaultLoaders) {
     data,
     /** An action could not reach Kleari; the popover says so. */
     failed: failedAction,
+    /** The configured Quick Actions; the defaults until the list is read or if it can't be. */
+    quickActions: resolveQuickActions(quickActionIds.status === "ready" ? quickActionIds.value : quickActionIds.status === "error" ? quickActionIds.last : null),
     go: (destination: MenuBarDestination) => run(() => open(destination)),
     quit: () => run(quit),
     /** Locks the keyboard for a minute; the main window shows the lock screen. If it can't

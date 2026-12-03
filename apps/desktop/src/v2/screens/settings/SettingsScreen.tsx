@@ -6,6 +6,7 @@ import type { AppearancePreference, AppearanceStorageStatus } from "../../../fea
 import type { AccessFolder, FolderSource, LoginItem, NotificationAccess, Preferences, ScanSchedule, ScheduleFrequency, ScheduleStatus, SettingsState, Uninstalled } from "../../../contracts/settings";
 import type { ScanMode } from "../../../contracts/cleanup";
 import { STORAGE_CRITICAL_DEFAULT_GB, STORAGE_ATTENTION_DEFAULT_GB, STORAGE_MAX_GB, STORAGE_MIN_GB, storageThresholdProblem } from "../../../features/settings/storageWatch";
+import { QUICK_ACTIONS_DEFAULT, QUICK_ACTION_IDS, toggleQuickAction, type QuickActionId } from "../../../features/settings/quickActions";
 import type { NotificationKey, UninstallOutcome } from "../../../features/settings/useSettings";
 import { COPYRIGHT, DISCLAIMER_SHORT, legalDocuments } from "../../../features/legal/legal";
 import { openLegalDocument, reportProblem, showLog } from "../../../lib/legalIpc";
@@ -126,6 +127,17 @@ export function Group({ title, note, children }: { title: string; note?: ReactNo
     </section>
   );
 }
+
+const quickActionText: Record<QuickActionId, { label: string; sub: string }> = {
+  largeFiles: { label: "Large Files", sub: "Jump to your biggest files" },
+  developer: { label: "Developer Cleanup", sub: "Caches and build leftovers from developer tools" },
+  quarantine: { label: "Recovery (quarantine)", sub: "Restore or permanently remove items Kleari moved aside" },
+  keyboardLock: { label: "Keyboard Lock", sub: "Lock the keyboard while you clean it" },
+  quickScan: { label: "Quick Scan", sub: "Opens Kleari and starts a standard scan when you click it" },
+  cleanup: { label: "Cleanup", sub: "Open Cleanup" },
+  storage: { label: "Storage", sub: "Open Storage" },
+  dashboard: { label: "Open Kleari", sub: "Open the main window" },
+};
 
 function Badge({ status, children }: { status: Status; children: ReactNode }) {
   return <span className={`v2-pill v2-pill-${status} set-badge`}>{children}</span>;
@@ -303,6 +315,17 @@ export function SettingsScreen(props: SettingsScreenProps) {
     );
   };
   // Storage Watch: each stepper stays inside the other's limit, so a saved pair is always valid.
+  const [quickHint, setQuickHint] = useState<string | null>(null);
+  const toggleQuick = (id: QuickActionId) => {
+    if (!preferences) {
+      return;
+    }
+    const toggled = toggleQuickAction(preferences.quickActions, id);
+    setQuickHint(toggled.hint);
+    if (toggled.hint === null) {
+      set("quickActions", [...toggled.actions]);
+    }
+  };
   const storageProblem = preferences ? storageThresholdProblem(preferences.storageAttentionGb, preferences.storageCriticalGb) : null;
   const storageStepper = (key: "storageAttentionGb" | "storageCriticalGb", label: string) => {
     const value = preferences?.[key] ?? 0;
@@ -404,6 +427,31 @@ export function SettingsScreen(props: SettingsScreenProps) {
                   label="Show in menu bar"
                   sub="Live readings a click away. Closing the window keeps Kleari running there; quit from the menu bar or with ⌘Q."
                   control={<Switch label="Show in menu bar" checked={preferences?.menuBar ?? true} disabled={!preferences} onChange={(on) => set("menuBar", on)} />}
+                />
+              </Group>
+              <Group title="Menu bar quick actions" note="Choose 1 to 6 shortcuts for the menu bar window. They appear in the order you check them.">
+                <fieldset className="set-quick">
+                  <legend className="set-row-label">Menu bar quick actions</legend>
+                  {QUICK_ACTION_IDS.map((id) => (
+                    <label key={id} className="set-row set-quick-row">
+                      <input
+                        type="checkbox"
+                        checked={preferences?.quickActions.includes(id) ?? false}
+                        disabled={!preferences}
+                        onChange={() => toggleQuick(id)}
+                      />
+                      <span className="v2-row-text">
+                        <span className="set-row-label">{quickActionText[id].label}</span>
+                        <span className="set-row-sub">{quickActionText[id].sub}</span>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+                {quickHint && <div role="status" className="set-note set-error">{quickHint}</div>}
+                <Row
+                  label="Reset to default"
+                  sub="Large Files, Developer Cleanup, Recovery and Keyboard Lock"
+                  control={<Button variant="soft" size="sm" disabled={!preferences} onClick={() => { setQuickHint(null); set("quickActions", [...QUICK_ACTIONS_DEFAULT]); }}>Reset to default</Button>}
                 />
               </Group>
               <Group title="Look" note={appearanceNote}>

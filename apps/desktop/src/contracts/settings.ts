@@ -3,6 +3,7 @@
 // arrive as `~/…` and are only ever sent back to name one to remove.
 
 import { scanModes, type ScanMode, type ScanOptionsInput } from "./cleanup";
+import { readQuickActions, type QuickActionId } from "../features/settings/quickActions";
 import { ContractError, nonNegativeInteger, oneOf, record } from "./systemMetrics";
 
 export interface Preferences {
@@ -42,6 +43,8 @@ export interface Preferences {
   betaUpdates: boolean | null;
   /** When Kleari scans on its own (read only), then notifies. */
   scanSchedule: ScanSchedule;
+  /** Menu bar quick actions: 1 to 6 distinct ids, in the order shown. */
+  quickActions: QuickActionId[];
 }
 
 export const scheduleFrequencies = ["off", "daily", "weekly"] as const;
@@ -179,7 +182,16 @@ function preferences(value: unknown, field: string): Preferences {
     checkForUpdates: boolean(fields.checkForUpdates, `${field}.checkForUpdates`),
     betaUpdates: fields.betaUpdates === null ? null : boolean(fields.betaUpdates, `${field}.betaUpdates`),
     scanSchedule: scanSchedule(fields.scanSchedule, `${field}.scanSchedule`),
+    quickActions: parseQuickActions(fields.quickActions, `${field}.quickActions`),
   };
+}
+
+export function parseQuickActions(value: unknown, field: string): QuickActionId[] {
+  const actions = readQuickActions(value);
+  if (actions === null) {
+    throw new ContractError(field);
+  }
+  return actions;
 }
 
 function bounded(value: unknown, max: number, field: string): number {

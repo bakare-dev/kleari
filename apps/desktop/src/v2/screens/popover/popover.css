@@ -276,6 +276,10 @@
   font-weight: 600;
 }
 
+.pop-network-text {
+  min-width: 0;
+}
+
 .pop-network-note {
   margin-left: auto;
 }
@@ -446,6 +450,17 @@
   display: grid;
   gap: 8px;
   grid-template-columns: repeat(4, 1fr);
+}
+
+.pop-quick-wide {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.pop-quick-sub {
+  max-width: 100%;
+  color: var(--mp-text-2);
+  font-size: 10px;
+  font-weight: 500;
 }
 
 .pop-quick-item {

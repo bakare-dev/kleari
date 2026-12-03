@@ -3,6 +3,7 @@ import { Glyph, type IconName } from "../../ui/icons";
 import { Button, IconTile, Pill, type Tone } from "../../ui/components";
 import { KMark, Wordmark } from "../../shell/brand";
 import { destinationHash, type MenuBarDestination } from "../../../lib/menubarIpc";
+import type { QuickAction } from "../../../features/menubar/quickActions";
 import type { OverallStatus } from "../../../features/menubar/popoverStatus";
 import "./popover.css";
 
@@ -43,6 +44,11 @@ export interface PopoverNetwork {
   down: string;
   up: string;
   note: string | null;
+  /** "Connected" or "Offline"; `null` when the Mac doesn't say. */
+  state: string | null;
+  /** The interface's BSD name such as "en0", shown as secondary text. */
+  interface: string | null;
+  offline: boolean;
 }
 
 export interface PopoverHog {
@@ -72,7 +78,7 @@ export interface PopoverInsight {
 }
 
 /** Insights shown at most; the rest are one click away in Kleari. */
-const MAX_INSIGHTS = 2;
+const MAX_INSIGHTS = 3;
 
 const statusPill = { good: "ok", attention: "warn", critical: "danger", checking: "muted" } as const;
 
@@ -86,6 +92,8 @@ interface MenuBarPopoverProps {
   startup?: string | null;
   maintenance: PopoverMaintenance;
   links: readonly PopoverLink[];
+  /** The Quick Actions to show, in order. */
+  quickActions: readonly QuickAction[];
   /** The last action couldn't reach Kleari. */
   failed?: boolean;
   /** Opens the main window at `route` (and closes the popover). */
@@ -95,6 +103,14 @@ interface MenuBarPopoverProps {
   onLockKeyboard?: () => void;
   /** Given the panel's full height whenever it changes, to fit the window to it. */
   onFit?: (height: number) => void;
+}
+
+function networkLabel(network: PopoverNetwork): string {
+  if (network.note) {
+    return `Network: ${network.note}`;
+  }
+  const status = [network.state, network.interface].filter(Boolean).join(", ");
+  return network.offline ? `Network: ${status}` : `Network: ${status ? `${status}, ` : ""}download ${network.down}, upload ${network.up}`;
 }
 
 /**
@@ -130,7 +146,7 @@ function usePopoverFit(onFit: ((height: number) => void) | undefined) {
  * and links: links open the matching screen in the main window. The only thing that starts
  * a scan is the Quick Scan button, and only when it is clicked.
  */
-export function MenuBarPopover({ status, gauges, network, hogs, insights, startup = null, maintenance, links, failed = false, onGo, onQuit, onLockKeyboard, onFit }: MenuBarPopoverProps) {
+export function MenuBarPopover({ status, gauges, network, hogs, insights, startup = null, maintenance, links, quickActions, failed = false, onGo, onQuit, onLockKeyboard, onFit }: MenuBarPopoverProps) {
   const [hogTab, setHogTab] = useState<"cpu" | "memory">("cpu");
   const shownInsights = insights.slice(0, MAX_INSIGHTS);
   const link = (route: MenuBarDestination) => ({
@@ -170,12 +186,15 @@ export function MenuBarPopover({ status, gauges, network, hogs, insights, startu
             ))}
           </div>
         </section>
-        <a className="pop-tile pop-network" aria-label={network.note ? `Network: ${network.note}` : `Network: download ${network.down}, upload ${network.up}`} {...link("network")}>
+        <a className="pop-tile pop-network" aria-label={networkLabel(network)} {...link("network")}>
           <IconTile tone="teal" icon="network" size={22} glow />
-          <span className="v2-muted pop-gauge-label">Network</span>
+          <span className="v2-row-text pop-network-text">
+            <span className="v2-muted pop-gauge-label">Network</span>
+            {(network.state || network.interface) && <span className="v2-row-sub v2-ellipsis">{[network.state, network.interface].filter(Boolean).join(" · ")}</span>}
+          </span>
           {network.note ? (
             <span className="v2-row-sub pop-network-note">{network.note}</span>
-          ) : (
+          ) : !network.offline && (
             <span className="pop-network-rates">
               <span className="pop-rate"><span aria-hidden="true" className="pop-rate-arrow">↓</span><span className="v2-num">{network.down}</span></span>
               <span className="pop-rate"><span aria-hidden="true" className="pop-rate-arrow">↑</span><span className="v2-num">{network.up}</span></span>
@@ -238,13 +257,22 @@ export function MenuBarPopover({ status, gauges, network, hogs, insights, startu
           </div>
         </section>
         <section aria-label="Quick actions">
-          <div className="pop-quick">
-            <a className="pop-tile pop-quick-item" {...link("largeFiles")}><IconTile tone="violet" icon="file" size={24} /><span>Large Files</span></a>
-            <a className="pop-tile pop-quick-item" {...link("developer")}><IconTile tone="indigo" icon="code" size={24} /><span>Developer Cleanup</span></a>
-            <a className="pop-tile pop-quick-item" {...link("quarantine")}><IconTile tone="orange" icon="quarantine" size={24} /><span>Recovery</span></a>
-            {onLockKeyboard && (
-              <button type="button" className="pop-tile pop-quick-item" title="Locks every key for a minute. Click to unlock." onClick={onLockKeyboard}><IconTile tone="blue" icon="key" size={24} /><span>Keyboard Lock</span></button>
-            )}
+          <div className={`pop-quick${quickActions.length > 4 ? " pop-quick-wide" : ""}`}>
+            {quickActions.map((action) => {
+              const content = (
+                <>
+                  <IconTile tone={action.tone} icon={action.icon} size={24} />
+                  <span>{action.label}</span>
+                  <span className="pop-quick-sub v2-ellipsis">{action.sub}</span>
+                </>
+              );
+              if (action.does.kind === "open") {
+                return <a key={action.id} className="pop-tile pop-quick-item" title={action.title} {...link(action.does.route)}>{content}</a>;
+              }
+              return onLockKeyboard ? (
+                <button key={action.id} type="button" className="pop-tile pop-quick-item" title={action.title} onClick={onLockKeyboard}>{content}</button>
+              ) : null;
+            })}
           </div>
         </section>
         </div>

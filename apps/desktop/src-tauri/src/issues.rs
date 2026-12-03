@@ -1194,6 +1194,52 @@ mod tests {
     }
 
     #[test]
+    fn the_same_alert_is_not_notified_again_within_its_repeat_period() {
+        let mut notifier = Notifier::default();
+        let start = Instant::now();
+        let hour = Duration::from_secs(60 * 60);
+        let low = [Issue::new(IssueKind::LowDiskSpace, Severity::Warning)];
+        assert_eq!(notifier.due(&low, true, start).len(), 1);
+        assert!(notifier.due(&low, true, start + 23 * hour).is_empty());
+        assert_eq!(notifier.due(&low, true, start + 25 * hour).len(), 1);
+        // A weekly alert waits a week.
+        let cleanup = [Issue::new(IssueKind::CleanupDue, Severity::Info)];
+        assert_eq!(notifier.due(&cleanup, true, start).len(), 1);
+        assert!(notifier
+            .due(&cleanup, true, start + 6 * 24 * hour)
+            .is_empty());
+        assert_eq!(notifier.due(&cleanup, true, start + 8 * 24 * hour).len(), 1);
+    }
+
+    #[test]
+    fn low_disk_turning_critical_is_notified_again_at_once() {
+        let mut notifier = Notifier::default();
+        let start = Instant::now();
+        let low = [Issue::new(IssueKind::LowDiskSpace, Severity::Warning)];
+        let critical = [Issue::new(IssueKind::CriticalDiskSpace, Severity::Warning)];
+        assert_eq!(notifier.due(&low, true, start).len(), 1);
+        let due = notifier.due(&critical, true, start);
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].kind, IssueKind::CriticalDiskSpace);
+    }
+
+    #[test]
+    fn a_cleared_alert_returns_at_once_only_if_it_resets() {
+        let mut notifier = Notifier::default();
+        let start = Instant::now();
+        // Resets: heat clears, then comes back inside the day.
+        let hot = [Issue::new(IssueKind::BatteryHot, Severity::Warning)];
+        assert_eq!(notifier.due(&hot, true, start).len(), 1);
+        assert!(notifier.due(&[], true, start).is_empty());
+        assert_eq!(notifier.due(&hot, true, start).len(), 1);
+        // Does not reset: low disk space clears and returns inside the day, so it stays quiet.
+        let low = [Issue::new(IssueKind::LowDiskSpace, Severity::Warning)];
+        assert_eq!(notifier.due(&low, true, start).len(), 1);
+        assert!(notifier.due(&[], true, start).is_empty());
+        assert!(notifier.due(&low, true, start).is_empty());
+    }
+
+    #[test]
     fn heavy_memory_is_notified_only_once_it_lasts() {
         let mut notifier = Notifier::default();
         let now = Instant::now();

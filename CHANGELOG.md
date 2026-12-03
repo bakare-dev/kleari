@@ -11,6 +11,9 @@ All notable user-facing changes to Kleari are documented here. This file follows
 - **A more useful menu-bar popover.** An overall status (Good, Attention or Critical, judged only from real conditions), storage with space available, memory pressure and swap, a network row, the five busiest apps by CPU and by memory, insights that say why they appear and what to do, a cleanup summary with an explicit Quick Scan and Review cleanup, and quick actions for Large Files, Developer Cleanup, Recovery and the keyboard lock. Each card opens its own screen, including new Battery, Network and Large Files destinations.
 - **Storage Watch limits you can change** (Settings › Notifications): alert when free space drops below 20 GB (attention) or 10 GB (critical) by default; set your own.
 
+- **Battery details, network state and recommendations in the popover.** Battery condition and cycle count (only when macOS reports them), power source and time estimates; the network row shows whether you are connected and on which interface; up to three recommendations, each with the measurement behind it.
+- **Choose your menu-bar quick actions** (Settings › Notifications): up to six of Large Files, Developer Cleanup, Recovery, Keyboard Lock, Quick Scan, Cleanup, Storage and Open Kleari.
+
 ### Changed
 
 - Opening the menu-bar popover no longer measures the Trash or looks through your apps; it reads only what it shows. Readings shared between the popover and the windows are sampled once, not repeatedly.

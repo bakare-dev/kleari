@@ -307,7 +307,7 @@ fn saved_preferences_round_trip_and_unusable_ones_fall_back_to_the_defaults() {
     assert_eq!(load(&db).source, "saved");
     let bad = Preferences {
         retention_days: 7,
-        ..chosen
+        ..chosen.clone()
     };
     assert_eq!(save(&db, &bad), Err(SaveError::Invalid));
     assert_eq!(load(&db).preferences, chosen);

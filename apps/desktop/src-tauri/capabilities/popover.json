@@ -12,6 +12,7 @@
     "allow-get-cleanup-review",
     "allow-list-quarantine",
     "allow-get-issues",
+    "allow-get-quick-actions",
     "allow-open-main",
     "allow-hide-popover",
     "allow-fit-popover",

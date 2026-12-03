@@ -170,6 +170,19 @@ pub async fn get_settings(app: AppHandle) -> Result<SettingsState, CommandError>
         .map_err(blocking_failed)?
 }
 
+/// The popover's quick actions, in order: the saved ones, or the defaults when the history
+/// can't be read or holds nothing usable.
+#[tauri::command]
+pub async fn get_quick_actions(app: AppHandle) -> Result<Vec<String>, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        preferences::load(&app.state::<History>().db)
+            .preferences
+            .quick_actions
+    })
+    .await
+    .map_err(blocking_failed)
+}
+
 /// Saves the preferences if every value is one the page offers. A shorter activity window
 /// deletes older activity at once (quarantine records are kept).
 #[tauri::command]
