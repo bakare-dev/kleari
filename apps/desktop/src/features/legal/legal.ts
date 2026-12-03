@@ -5,7 +5,7 @@ export const DISCLAIMER_VERSION = 1;
 
 /** The notice in one sentence, for the sidebar's ⓘ and Settings › About. */
 export const DISCLAIMER_SHORT =
-  "Kleari is free and open source, and provided as is. Nothing changes without your OK, and anything it moves can be put back from quarantine.";
+  "Kleari is free and open source, and provided as is. Nothing changes without your OK, and you can restore anything it puts in quarantine.";
 
 /** The documents Settings › About opens (src-tauri `LegalDocument`). */
 export const legalDocuments = [
