@@ -5,6 +5,8 @@
 //! that fails, the page gives the command.
 
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -61,9 +63,10 @@ pub struct Uninstalled {
 pub enum DockIcon {
     /// The Dock listed none, or the app didn't move so its icon stays.
     Absent,
-    /// Removed, and the Dock restarted to show it.
+    /// Removed: the Dock restarted and its lists no longer name the app.
     Removed,
-    /// The Dock's settings couldn't be changed or it couldn't be restarted: drag it off.
+    /// The Dock's settings couldn't be changed, or it wasn't seen to restart without the
+    /// icon: drag it off.
     Kept,
 }
 
@@ -99,28 +102,68 @@ pub fn remove_dock_icon(identifiers: &[&str]) -> DockIcon {
     if !changed {
         return DockIcon::Absent;
     }
-    if dock.synchronize() && restart_dock() {
+    // The restarted Dock is read back, in case it wrote its old lists again as it ended.
+    let listed = || {
+        DOCK_LISTS.iter().any(|list| {
+            dock.arrayForKey(&NSString::from_str(list))
+                .is_some_and(|entries| without_apps(&entries, identifiers).is_some())
+        })
+    };
+    if dock.synchronize() && restart_dock() && !listed() {
         DockIcon::Removed
     } else {
         DockIcon::Kept
     }
 }
 
-/// Asks this user's Dock to end, as `killall Dock` does; macOS starts it again at once.
+/// The Dock's own program: anything else claiming to be the Dock is left alone.
+#[cfg(target_os = "macos")]
+const DOCK_PROGRAM: &str = "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock";
+/// How long the Dock gets to end and start again.
+#[cfg(target_os = "macos")]
+const DOCK_WAIT: Duration = Duration::from_secs(5);
+
+/// The processes running `program` that this user may signal (their own).
+#[cfg(target_os = "macos")]
+fn running(program: &str) -> Vec<libc::pid_t> {
+    use crate::system_monitor::open_paths::{all_pids, executable};
+
+    all_pids()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|&pid| executable(pid).is_some_and(|path| path == Path::new(program)))
+        // SAFETY: signal 0 sends nothing; it only asks whether a signal would be allowed.
+        .filter(|&pid| unsafe { libc::kill(pid, 0) } == 0)
+        .collect()
+}
+
+/// A new process has taken over, and none of the old ones is left.
+#[cfg(target_os = "macos")]
+fn replaced(old: &[libc::pid_t], now: &[libc::pid_t]) -> bool {
+    !now.is_empty() && now.iter().all(|pid| !old.contains(pid))
+}
+
+/// Asks this user's Dock to end, as `killall Dock` does, and waits to see macOS start it
+/// again. `false` if that wasn't seen.
 #[cfg(target_os = "macos")]
 fn restart_dock() -> bool {
-    use objc2_app_kit::NSRunningApplication;
-    use objc2_foundation::ns_string;
-
-    let docks =
-        NSRunningApplication::runningApplicationsWithBundleIdentifier(ns_string!("com.apple.dock"));
+    let old = running(DOCK_PROGRAM);
     let mut asked = false;
-    for dock in docks.iter() {
-        let pid = dock.processIdentifier();
-        // SAFETY: a signal to one process; the check keeps it from meaning a group or all.
-        asked |= pid > 0 && unsafe { libc::kill(pid, libc::SIGTERM) } == 0;
+    for &pid in &old {
+        // SAFETY: a signal to one process (listed pids are positive, never a group or all).
+        asked |= unsafe { libc::kill(pid, libc::SIGTERM) } == 0;
     }
-    asked
+    if !asked {
+        return false;
+    }
+    let deadline = Instant::now() + DOCK_WAIT;
+    while Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+        if replaced(&old, &running(DOCK_PROGRAM)) {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -280,6 +323,26 @@ mod tests {
         assert_eq!(rest.len(), 3);
         // Nothing of ours left: nothing to change, so the Dock isn't restarted.
         assert!(without_apps(&rest, &ours).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_dock_counts_as_restarted_only_when_a_new_one_has_taken_over() {
+        assert!(replaced(&[10], &[11]));
+        // Not ended yet, not started yet, or the old one still there beside a new one.
+        assert!(!replaced(&[10], &[10]));
+        assert!(!replaced(&[10], &[]));
+        assert!(!replaced(&[10], &[10, 11]));
+    }
+
+    /// Only the program at the exact path counts, whatever it calls itself.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn processes_are_found_by_their_programs_path() {
+        let own = std::env::current_exe().expect("test program");
+        let own_pid = libc::pid_t::try_from(std::process::id()).expect("pid");
+        assert!(running(own.to_str().expect("UTF-8 path")).contains(&own_pid));
+        assert!(running("/nonexistent/Dock").is_empty());
     }
 
     #[test]

@@ -12,10 +12,12 @@
 //! even when macOS has slowed a background app's timers.
 //!
 //! It is paused while a thread deals with its tap having been switched off: the tap holds no
-//! input then, and asking macOS about the permission can take a while.
+//! input then, and asking macOS about the permission can take a while. Beats and pauses share
+//! one lock with the decision, held until the process has ended, so neither can land between
+//! the last look and the exit.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
@@ -61,10 +63,20 @@ impl Stall {
     }
 }
 
+/// What the watched thread tells the watchdog.
+#[derive(Default)]
+struct Watched {
+    beats: u64,
+    paused: bool,
+}
+
+fn lock(watched: &Mutex<Watched>) -> MutexGuard<'_, Watched> {
+    watched.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Watches one tap's thread until dropped.
 pub struct Watchdog {
-    beats: Arc<AtomicU64>,
-    paused: Arc<AtomicBool>,
+    watched: Arc<Mutex<Watched>>,
     done: Arc<AtomicBool>,
 }
 
@@ -108,11 +120,9 @@ impl Watchdog {
         wake: impl Fn() + Send + 'static,
         on_stall: impl FnOnce() + Send + 'static,
     ) -> Self {
-        let beats = Arc::new(AtomicU64::new(0));
+        let watched = Arc::new(Mutex::new(Watched::default()));
         let done = Arc::new(AtomicBool::new(false));
-        let paused = Arc::new(AtomicBool::new(false));
-        let (seen, finished) = (Arc::clone(&beats), Arc::clone(&done));
-        let held = Arc::clone(&paused);
+        let (seen, finished) = (Arc::clone(&watched), Arc::clone(&done));
         let spawned = std::thread::Builder::new()
             .name("kleari-watchdog".to_owned())
             .spawn(move || {
@@ -122,12 +132,16 @@ impl Watchdog {
                     if finished.load(Ordering::Relaxed) {
                         return;
                     }
-                    if held.load(Ordering::Relaxed) {
-                        stall.missed = 0;
-                        continue;
-                    }
-                    if stall.observe(seen.load(Ordering::Relaxed)) {
-                        return on_stall();
+                    {
+                        let now = lock(&seen);
+                        if now.paused {
+                            stall.missed = 0;
+                            continue;
+                        }
+                        if stall.observe(now.beats) {
+                            // Still holding the lock: this look and the exit are one step.
+                            return on_stall();
+                        }
                     }
                     wake();
                 }
@@ -136,27 +150,24 @@ impl Watchdog {
             // The tap still has its other limits (macOS's own timeout, and each tap's).
             crate::log::note("watchdog", "couldn't start; input is not being watched");
         }
-        Self {
-            beats,
-            paused,
-            done,
-        }
+        Self { watched, done }
     }
 
     /// The watched thread is still turning.
     pub fn beat(&self) {
-        self.beats.fetch_add(1, Ordering::Relaxed);
+        lock(&self.watched).beats += 1;
     }
 
     /// Stops counting while the tap is switched off, until `resume`.
     pub fn pause(&self) {
-        self.paused.store(true, Ordering::Relaxed);
+        lock(&self.watched).paused = true;
     }
 
     /// Counts again, from now: call just before switching the tap back on.
     pub fn resume(&self) {
-        self.beat();
-        self.paused.store(false, Ordering::Relaxed);
+        let mut watched = lock(&self.watched);
+        watched.beats += 1;
+        watched.paused = false;
     }
 }
 
@@ -198,6 +209,32 @@ mod tests {
             .is_err());
         watchdog.resume();
         assert!(reported.recv_timeout(Duration::from_secs(5)).is_ok());
+    }
+
+    #[test]
+    fn a_pause_cannot_land_between_the_decision_and_the_exit() {
+        let (deciding, decided) = mpsc::channel();
+        let (end, ending) = mpsc::channel::<()>();
+        // `on_stall` stands in for the exit: it holds until the test lets it go.
+        let watchdog = Watchdog::start_with(
+            Duration::from_millis(5),
+            || {},
+            move || {
+                let _ = deciding.send(());
+                let _ = ending.recv();
+            },
+        );
+        assert!(decided.recv_timeout(Duration::from_secs(5)).is_ok());
+        let (paused, pause_done) = mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                watchdog.pause();
+                let _ = paused.send(());
+            });
+            assert!(pause_done.recv_timeout(Duration::from_millis(100)).is_err());
+            drop(end);
+            assert!(pause_done.recv_timeout(Duration::from_secs(5)).is_ok());
+        });
     }
 
     #[test]
