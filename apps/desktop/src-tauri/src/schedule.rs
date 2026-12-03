@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::cleanup::CleanupState;
-use crate::cleanup_commands::{run_scan, ScanOrigin};
+use crate::cleanup_commands::{claim_scan, run_scan, ScanOrigin};
 use crate::history::{unix_time_ms, History};
 use crate::persistence::Database;
 use crate::preferences::{self, Frequency, ScanSchedule};
@@ -181,13 +181,10 @@ fn check(app: &AppHandle) {
             );
         }
         Decision::Scan => {
-            // Not while a quarantine move, restore or delete runs (the guard is dropped at
-            // once: scanning only reads), nor during another scan. Tried again next check.
-            if app.state::<QuarantineState>().begin().is_err() {
-                return;
-            }
+            let operations = app.state::<QuarantineState>();
             let cleanup = app.state::<CleanupState>();
-            let Ok(cancel) = cleanup.begin_scan() else {
+            // Busy (a move, restore, delete or another scan): tried again next check.
+            let Ok((_operation, cancel)) = claim_scan(&operations, &cleanup) else {
                 return;
             };
             // Recorded first, so a failing scan isn't retried every minute until its next time.
@@ -225,4 +222,266 @@ pub fn start(app: AppHandle) {
         std::thread::sleep(CHECK);
         check(&app);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cleanup::ScanMode;
+    use crate::commands::CommandErrorCode;
+
+    const HOUR: u64 = 3600;
+
+    fn schedule(frequency: Frequency, weekday: u8, hour: u8) -> ScanSchedule {
+        ScanSchedule {
+            frequency,
+            weekday,
+            hour,
+            mode: ScanMode::Standard,
+        }
+    }
+
+    fn at(weekday: u8, hour: u64, minute: u64) -> LocalNow {
+        LocalNow {
+            weekday,
+            seconds: hour * HOUR + minute * 60,
+        }
+    }
+
+    fn record(schedule: ScanSchedule, settled_ms: u64) -> Record {
+        Record {
+            schedule,
+            settled_ms,
+            last_scan_ms: None,
+        }
+    }
+
+    #[test]
+    fn a_scan_keeps_quarantine_operations_out_until_it_ends() {
+        let operations = QuarantineState::default();
+        let cleanup = CleanupState::default();
+
+        let claimed = claim_scan(&operations, &cleanup).expect("nothing else is running");
+        assert!(operations.begin().is_err(), "no move during the scan");
+        assert!(matches!(
+            claim_scan(&operations, &cleanup),
+            Err(CommandErrorCode::CleanupScanInProgress)
+        ));
+
+        drop(claimed);
+        assert!(operations.begin().is_ok(), "released when the scan ends");
+    }
+
+    #[test]
+    fn a_scan_is_refused_and_holds_nothing_while_something_else_runs() {
+        let operations = QuarantineState::default();
+        let cleanup = CleanupState::default();
+
+        let moving = operations.begin().expect("idle");
+        assert!(matches!(
+            claim_scan(&operations, &cleanup),
+            Err(CommandErrorCode::OperationInProgress)
+        ));
+        assert!(!cleanup.is_scanning(), "the scan lock is not left held");
+        drop(moving);
+
+        cleanup.begin_scan().expect("idle");
+        assert!(matches!(
+            claim_scan(&operations, &cleanup),
+            Err(CommandErrorCode::CleanupScanInProgress)
+        ));
+        assert!(
+            operations.begin().is_ok(),
+            "the quarantine guard is not left held"
+        );
+    }
+
+    #[test]
+    fn an_off_schedule_is_never_due() {
+        let off = schedule(Frequency::Off, 0, 9);
+        assert_eq!(since_due(at(2, 12, 0), &off), None);
+        assert_eq!(next_due_ms(1_000, at(2, 12, 0), &off), None);
+    }
+
+    #[test]
+    fn a_daily_schedule_counts_from_its_hour_today_or_yesterday() {
+        let daily = schedule(Frequency::Daily, 0, 9);
+        assert_eq!(since_due(at(3, 9, 0), &daily), Some(0));
+        assert_eq!(since_due(at(3, 9, 30), &daily), Some(30 * 60));
+        assert_eq!(since_due(at(3, 15, 0), &daily), Some(6 * HOUR));
+        // Before today's time, the latest was yesterday's.
+        assert_eq!(since_due(at(3, 8, 0), &daily), Some(23 * HOUR));
+        assert_eq!(since_due(at(3, 0, 0), &daily), Some(15 * HOUR));
+    }
+
+    #[test]
+    fn a_weekly_schedule_counts_from_its_weekday_and_hour() {
+        // Wednesday (2) at 09:00.
+        let weekly = schedule(Frequency::Weekly, 2, 9);
+        assert_eq!(since_due(at(2, 9, 0), &weekly), Some(0));
+        assert_eq!(since_due(at(2, 10, 0), &weekly), Some(HOUR));
+        assert_eq!(since_due(at(3, 9, 0), &weekly), Some(DAY_SECS));
+        // Tuesday before it: nearly a week since the last one.
+        assert_eq!(since_due(at(1, 9, 0), &weekly), Some(6 * DAY_SECS));
+        // Wednesday before its hour: a week less an hour.
+        assert_eq!(since_due(at(2, 8, 0), &weekly), Some(WEEK_SECS - HOUR));
+        // Wraps across the weekend: Sunday (6) is 4 days after Wednesday.
+        assert_eq!(since_due(at(6, 9, 0), &weekly), Some(4 * DAY_SECS));
+        // Monday (0) schedule seen on Sunday.
+        let monday = schedule(Frequency::Weekly, 0, 9);
+        assert_eq!(since_due(at(6, 9, 0), &monday), Some(6 * DAY_SECS));
+    }
+
+    #[test]
+    fn the_next_time_is_a_period_after_the_last() {
+        let now_ms = 1_000_000_000;
+        let daily = schedule(Frequency::Daily, 0, 9);
+        // 15:00: six hours since 09:00, so 18 hours to the next.
+        assert_eq!(
+            next_due_ms(now_ms, at(3, 15, 0), &daily),
+            Some(now_ms + 18 * HOUR * 1000)
+        );
+        // Exactly due now: the next is a full day away.
+        assert_eq!(
+            next_due_ms(now_ms, at(3, 9, 0), &daily),
+            Some(now_ms + DAY_SECS * 1000)
+        );
+        let weekly = schedule(Frequency::Weekly, 2, 9);
+        assert_eq!(
+            next_due_ms(now_ms, at(3, 9, 0), &weekly),
+            Some(now_ms + 6 * DAY_SECS * 1000)
+        );
+        assert_eq!(
+            next_due_ms(now_ms, at(2, 8, 0), &weekly),
+            Some(now_ms + HOUR * 1000)
+        );
+    }
+
+    #[test]
+    fn a_new_or_changed_schedule_starts_counting_without_scanning() {
+        let daily = schedule(Frequency::Daily, 0, 9);
+        // Nothing recorded yet.
+        assert_eq!(
+            decide(10_000_000, Some(HOUR), None, &daily),
+            Decision::Start
+        );
+        // A record for a different schedule (hour changed, then frequency, then mode).
+        let old = record(schedule(Frequency::Daily, 0, 8), 0);
+        assert_eq!(
+            decide(10_000_000, Some(HOUR), Some(&old), &daily),
+            Decision::Start
+        );
+        let weekly = record(schedule(Frequency::Weekly, 0, 9), 0);
+        assert_eq!(
+            decide(10_000_000, Some(HOUR), Some(&weekly), &daily),
+            Decision::Start
+        );
+        let mut deep = daily;
+        deep.mode = ScanMode::Deep;
+        assert_eq!(
+            decide(10_000_000, Some(HOUR), Some(&record(daily, 0)), &deep),
+            Decision::Start
+        );
+    }
+
+    #[test]
+    fn a_time_not_yet_reached_waits() {
+        let daily = schedule(Frequency::Daily, 0, 9);
+        let now_ms = 100 * DAY_SECS * 1000;
+        // The latest time was one hour ago, but it was already settled after that.
+        let settled = now_ms - 30 * 60 * 1000;
+        assert_eq!(
+            decide(now_ms, Some(HOUR), Some(&record(daily, settled)), &daily),
+            Decision::Wait
+        );
+        // A schedule set a moment before its time: the time has not come.
+        assert_eq!(
+            decide(now_ms, Some(HOUR), Some(&record(daily, now_ms)), &daily),
+            Decision::Wait
+        );
+    }
+
+    #[test]
+    fn a_time_that_has_passed_since_the_last_one_dealt_with_scans() {
+        let daily = schedule(Frequency::Daily, 0, 9);
+        let now_ms = 100 * DAY_SECS * 1000;
+        // Due one hour ago; last dealt with a day ago.
+        let settled = now_ms - DAY_SECS * 1000;
+        assert_eq!(
+            decide(now_ms, Some(HOUR), Some(&record(daily, settled)), &daily),
+            Decision::Scan
+        );
+        // Due right now.
+        assert_eq!(
+            decide(now_ms, Some(0), Some(&record(daily, now_ms - 1)), &daily),
+            Decision::Scan
+        );
+        // A time missed while asleep is caught up once: the same record, still one Scan.
+        let long_asleep = now_ms - 5 * DAY_SECS * 1000;
+        assert_eq!(
+            decide(
+                now_ms,
+                Some(2 * HOUR),
+                Some(&record(daily, long_asleep)),
+                &daily
+            ),
+            Decision::Scan
+        );
+    }
+
+    #[test]
+    fn a_time_that_already_ran_does_not_scan_again() {
+        let daily = schedule(Frequency::Daily, 0, 9);
+        let now_ms = 100 * DAY_SECS * 1000;
+        // Ran at its time (settled exactly when due): not again until the next.
+        let due_ms = now_ms - HOUR * 1000;
+        assert_eq!(
+            decide(now_ms, Some(HOUR), Some(&record(daily, due_ms)), &daily),
+            Decision::Wait
+        );
+        // Settled after it ran, a minute later.
+        assert_eq!(
+            decide(
+                now_ms,
+                Some(HOUR),
+                Some(&record(daily, due_ms + 60_000)),
+                &daily
+            ),
+            Decision::Wait
+        );
+    }
+
+    #[test]
+    fn turning_a_schedule_off_is_recorded_once_and_then_waits() {
+        let off = schedule(Frequency::Off, 0, 9);
+        let daily = schedule(Frequency::Daily, 0, 9);
+        assert_eq!(decide(1_000, None, None, &off), Decision::Wait);
+        // Was daily, now off: a change to record, so turning it on later starts afresh.
+        assert_eq!(
+            decide(1_000, None, Some(&record(daily, 0)), &off),
+            Decision::Start
+        );
+        assert_eq!(
+            decide(1_000, None, Some(&record(off, 0)), &off),
+            Decision::Wait
+        );
+    }
+
+    #[test]
+    fn a_weekly_schedule_decides_like_a_daily_one_over_its_longer_period() {
+        let weekly = schedule(Frequency::Weekly, 2, 9);
+        let now_ms = 100 * WEEK_SECS * 1000;
+        let since = since_due(at(3, 9, 0), &weekly);
+        assert_eq!(since, Some(DAY_SECS));
+        let before = now_ms - 2 * DAY_SECS * 1000;
+        assert_eq!(
+            decide(now_ms, since, Some(&record(weekly, before)), &weekly),
+            Decision::Scan
+        );
+        let after = now_ms - 12 * HOUR * 1000;
+        assert_eq!(
+            decide(now_ms, since, Some(&record(weekly, after)), &weekly),
+            Decision::Wait
+        );
+    }
 }

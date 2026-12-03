@@ -71,6 +71,11 @@ export function ShortcutRecorder({ current, onRecord, onCancel }: { current: str
         setNote(null);
       } else if (recorded.kind === "unsupported") {
         setNote("Kleari can’t send that key. Try a letter, number, arrow, F-key, Tab, Space or Return.");
+      } else if (recorded.kind === "switchedOff") {
+        // The system-wide recording is over; keep going inside the window, and say why.
+        setMode("window");
+        setNote("macOS switched off system-wide recording. Press the shortcut here instead, or Cancel.");
+        field.current?.focus();
       } else {
         // Escape, or the time ran out.
         end(true);

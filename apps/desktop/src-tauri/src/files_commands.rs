@@ -91,6 +91,23 @@ pub async fn open_found_folder(app: AppHandle, id: String) -> Result<Option<Stri
     .map_err(blocking_failed)?
 }
 
+/// Shows an item the last search found in Finder. Only an ID a Files scan produced is
+/// accepted; an unknown ID, or an item that has since gone, is `noScanResult`.
+#[tauri::command]
+pub async fn reveal_files_item(app: AppHandle, id: String) -> Result<(), CommandError> {
+    check_ids(std::slice::from_ref(&id))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = app
+            .state::<FilesState>()
+            .existing_path(&id)
+            .ok_or_else(|| CommandError::from(CommandErrorCode::NoScanResult))?;
+        crate::finder::reveal(&app, vec![path])
+            .map_err(|_| CommandError::from(CommandErrorCode::RevealFailed))
+    })
+    .await
+    .map_err(blocking_failed)?
+}
+
 /// Prepares what you chose for removal on the Files page (in a group of copies one is always
 /// held back): its preview.
 #[tauri::command]

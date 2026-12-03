@@ -276,11 +276,11 @@ export function parseRecordingStart(payload: unknown): RecordingStart {
 }
 
 /** A key press while recording, or the recording ending by itself (src-tauri/src/mouse/recorder.rs). */
-export type Recorded = { kind: "shortcut"; shortcut: Shortcut } | { kind: "unsupported" } | { kind: "ended" };
+export type Recorded = { kind: "shortcut"; shortcut: Shortcut } | { kind: "unsupported" } | { kind: "ended" } | { kind: "switchedOff" };
 
 export function parseRecorded(payload: unknown): Recorded {
   const fields = record(payload, "$");
-  if (fields.kind === "unsupported" || fields.kind === "ended") {
+  if (fields.kind === "unsupported" || fields.kind === "ended" || fields.kind === "switchedOff") {
     return { kind: fields.kind };
   }
   if (fields.kind === "shortcut") {

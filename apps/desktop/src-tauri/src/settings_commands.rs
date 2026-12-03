@@ -18,7 +18,7 @@ use crate::history::{unix_time_ms, History};
 use crate::login_item::{self, LoginChange, LoginItem};
 use crate::notifications::{self, NotificationAccess};
 use crate::persistence::AccessState;
-use crate::preferences::{self, Loaded, Preferences, SaveError};
+use crate::preferences::{self, Loaded, PopoverRefresh, Preferences, SaveError};
 use crate::quarantine::QuarantineState;
 use crate::storage::{self, picker};
 use crate::system_monitor::display_path;
@@ -168,6 +168,38 @@ pub async fn get_settings(app: AppHandle) -> Result<SettingsState, CommandError>
     tauri::async_runtime::spawn_blocking(move || state(&app))
         .await
         .map_err(blocking_failed)?
+}
+
+/// What the popover shows and how: quick actions, cards, refresh pace and spacing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PopoverLayout {
+    pub quick_actions: Vec<String>,
+    pub cards: Vec<String>,
+    pub refresh: PopoverRefresh,
+    pub compact: bool,
+}
+
+impl PopoverLayout {
+    fn from_preferences(preferences: Preferences) -> Self {
+        Self {
+            quick_actions: preferences.quick_actions,
+            cards: preferences.popover_cards,
+            refresh: preferences.popover_refresh,
+            compact: preferences.popover_compact,
+        }
+    }
+}
+
+/// The popover's layout: the saved choices, or the defaults when the history can't be read
+/// or holds nothing usable.
+#[tauri::command]
+pub async fn get_popover_layout(app: AppHandle) -> Result<PopoverLayout, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        PopoverLayout::from_preferences(preferences::load(&app.state::<History>().db).preferences)
+    })
+    .await
+    .map_err(blocking_failed)
 }
 
 /// Saves the preferences if every value is one the page offers. A shorter activity window
@@ -370,8 +402,8 @@ fn quarantine_holds_items(history: &History) -> bool {
 /// Uninstalls Kleari: tries to turn off Open at login (reported if macOS keeps it), then moves the app and everything it keeps on
 /// this Mac to the Trash. Refused while quarantine holds anything (those are the user's
 /// files) or another operation runs, and outside an installed Kleari.app: a development build
-/// shares the installed app's data, and has no app of its own to remove. The app keeps running
-/// until `quit_kleari`.
+/// shares the installed app's data, and has no app of its own to remove. Input is let go of
+/// first (`mouse::release_input`). The app keeps running until `quit_kleari`.
 #[tauri::command]
 pub async fn uninstall_kleari(
     app: AppHandle,
@@ -391,6 +423,14 @@ pub async fn uninstall_kleari(
         }
         let home = storage::home_dir()
             .ok_or_else(|| CommandError::from(CommandErrorCode::UninstallFailed))?;
+        // First of all, before any permission is reset or file moved: let go of the keyboard
+        // lock, any shortcut recording and the mouse tap, so nothing is left holding input
+        // while macOS's permissions and Kleari's own files change under it. If that can't be
+        // confirmed, nothing is touched.
+        if !crate::mouse::release_input(&app) {
+            crate::log::note("uninstall", "refused: input could not be released first");
+            return Err(CommandErrorCode::UninstallFailed.into());
+        }
         // A refusal doesn't stop the uninstall; it is reported, so you can remove the item in
         // System Settings › General › Login Items.
         let login_item_kept = if matches!(
@@ -429,8 +469,19 @@ pub async fn uninstall_kleari(
         }
         let mut locations = crate::uninstall::data_locations(&home, &identifier);
         // The app itself goes last, after its data.
-        locations.push(bundle);
+        locations.push(bundle.clone());
         let mut done = crate::uninstall::move_to_trash(&locations, Some(&home));
+        // Only once the app has moved: an app that stays keeps its icon.
+        if matches!(bundle.try_exists(), Ok(false)) {
+            done.dock_icon =
+                crate::uninstall::remove_dock_icon(&[&identifier, crate::identity::OLD_IDENTIFIER]);
+            if done.dock_icon == crate::uninstall::DockIcon::Kept {
+                crate::log::note("uninstall", "Dock icon could not be removed");
+            }
+        }
+        // The log folder was among what moved; this line goes to its copy in the Trash.
+        crate::log::note_number("uninstall", "moved to Trash", done.moved.len() as i64);
+        crate::log::note_number("uninstall", "could not move", done.failed.len() as i64);
         done.login_item_kept = login_item_kept;
         done.permissions_reset = permissions_reset;
         Ok(done)
@@ -474,4 +525,36 @@ pub async fn clear_activity(app: AppHandle) -> Result<(), CommandError> {
     })
     .await
     .map_err(blocking_failed)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn popover_layout_comes_from_the_preferences() {
+        let defaults = PopoverLayout::from_preferences(Preferences::default());
+        assert_eq!(
+            defaults.quick_actions,
+            ["largeFiles", "developer", "quarantine", "keyboardLock"]
+        );
+        assert_eq!(defaults.cards, ["storage", "memory", "cpu", "battery"]);
+        assert_eq!(defaults.refresh, PopoverRefresh::Standard);
+        assert!(!defaults.compact);
+
+        let chosen = PopoverLayout::from_preferences(Preferences {
+            quick_actions: vec!["dashboard".to_owned()],
+            popover_cards: vec!["battery".to_owned(), "cpu".to_owned()],
+            popover_refresh: PopoverRefresh::Relaxed,
+            popover_compact: true,
+            ..Preferences::default()
+        });
+        assert_eq!(chosen.quick_actions, ["dashboard"]);
+        assert_eq!(chosen.cards, ["battery", "cpu"]);
+        let json = serde_json::to_value(&chosen).expect("json");
+        assert_eq!(json["quickActions"][0], "dashboard");
+        assert_eq!(json["cards"][1], "cpu");
+        assert_eq!(json["refresh"], "relaxed");
+        assert_eq!(json["compact"], true);
+    }
 }

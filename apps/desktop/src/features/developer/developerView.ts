@@ -10,6 +10,8 @@ import type { DevEntry, DevRisk, DockerView } from "../../v2/screens/developer/D
 import type { IconName } from "../../v2/ui/icons";
 import type { Tone } from "../../v2/ui/components";
 import { plural } from "../../v2/ui/format";
+import { quietNote } from "./projectSignal";
+import { androidAvdWhenOffered, androidSdkWhenOffered, resolveRules, reviewIdsFor } from "./entryRules";
 
 const GB = 1_000_000_000;
 const DAY_MS = 86_400_000;
@@ -25,6 +27,10 @@ interface CacheMeta {
   risk: DevRisk;
   what: string;
   after: string;
+  /** Kleari only shows its size; it never offers to remove it. */
+  inspectOnly?: boolean;
+  /** Replaces the risk and consequence when the backend offers to remove it. */
+  whenOffered?: { risk: DevRisk; after: string };
 }
 
 export const cacheMeta: Record<string, CacheMeta> = {
@@ -46,6 +52,10 @@ export const cacheMeta: Record<string, CacheMeta> = {
   cargo: { name: "Cargo registry", tool: "Cargo", tone: "orange", icon: "package", risk: "low", what: "Crates Cargo downloaded for your Rust projects.", after: "The next cargo build downloads what it needs again." },
   rustup: { name: "Rust toolchains", tool: "rustup", tone: "orange", icon: "code", risk: "check", what: "Installed Rust compilers and their standard libraries.", after: "Projects that need a removed toolchain can't build until rustup installs it again." },
   goModules: { name: "Go modules", tool: "Go", tone: "teal", icon: "package", risk: "low", what: "Modules Go downloaded for your projects.", after: "The next go build downloads what it needs again." },
+  poetry: { name: "Poetry cache", tool: "Poetry", tone: "yellow", icon: "package", risk: "low", what: "Packages Poetry downloaded for your Python projects.", after: "Poetry downloads packages again on next install." },
+  cargoGit: { name: "Cargo git dependencies", tool: "Cargo", tone: "orange", icon: "package", risk: "low", what: "Git repositories Cargo fetched for your Rust projects.", after: "Cargo fetches git dependencies again on next build." },
+  androidAvd: { name: "Android emulators", tool: "Android", tone: "green", icon: "phone", risk: "info", inspectOnly: true, what: "The virtual devices your Android emulator runs, with their saved data.", after: "Contains your emulator's saved data, so Kleari only shows its size.", whenOffered: androidAvdWhenOffered },
+  androidSdk: { name: "Android SDK", tool: "Android", tone: "green", icon: "code", risk: "info", inspectOnly: true, what: "Platforms and tools installed for Android development.", after: "Reinstalled through Android Studio's SDK Manager. Kleari only shows its size.", whenOffered: androidSdkWhenOffered },
   goBuild: { name: "Go build cache", tool: "Go", tone: "teal", icon: "layers", risk: "low", what: "Compiled packages Go keeps to build faster.", after: "The next go build compiles them again. It is slower once." },
 };
 
@@ -67,6 +77,7 @@ const stackMeta: Record<ProjectStack, StackMeta> = {
   python: { label: "Python", tone: "yellow", what: "A virtual environment and tool caches.", after: "Recreate the environment from your requirements file. Check that one exists first." },
   cocoaPods: { label: "CocoaPods", tone: "pink", what: "Installed pods.", after: "pod install brings them back." },
   flutter: { label: "Flutter", tone: "teal", what: "Compiled app output and Dart tool files.", after: "flutter build makes them again." },
+  go: { label: "Go", tone: "teal", what: "The vendor folder of copied dependencies.", after: "Go rebuilds it with go mod vendor. Some projects commit vendor to Git, so check before removing it." },
   php: { label: "PHP", tone: "purple", what: "Installed Composer packages.", after: "composer install brings them back." },
 };
 
@@ -93,6 +104,7 @@ function parts(list: readonly MeasuredPart[]) {
 
 export function cacheEntry(cache: CacheResult): DevEntry {
   const meta = cacheMeta[cache.id] ?? unknownCache;
+  const rules = resolveRules(meta, cache.reviewId);
   return {
     id: cache.id,
     name: meta.name,
@@ -100,15 +112,16 @@ export function cacheEntry(cache: CacheResult): DevEntry {
     dateMs: null,
     gb: toGb(cache.measured.bytes),
     lowerBound: cache.measured.lowerBound,
-    risk: meta.risk,
+    risk: rules.risk,
     tone: meta.tone,
     icon: meta.icon,
     path: cache.locations.join(", "),
     meta: plural(cache.measured.files, "file"),
     what: meta.what,
-    after: meta.after,
+    after: rules.after,
     parts: parts(cache.measured.parts),
-    reviewIds: cache.reviewId === null ? [] : [cache.reviewId],
+    reviewIds: reviewIdsFor(rules.inspectOnly, cache.reviewId),
+    inspectOnly: rules.inspectOnly,
   };
 }
 
@@ -145,6 +158,8 @@ export function projectEntry(project: ProjectResult, nowMs: number): DevEntry {
     parts: project.folders.map((folder) => ({ name: folder.name, gb: toGb(folder.measured.bytes) })),
     // A project sends each of its build folders the backend could identify.
     reviewIds: project.folders.flatMap((folder) => (folder.reviewId === null ? [] : [folder.reviewId])),
+    largeDependencies: project.largeDependencies,
+    quietNote: quietNote(project.lastCommitMs, nowMs),
   };
 }
 

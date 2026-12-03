@@ -6,7 +6,9 @@ import { ContractError, nonNegativeInteger, oneOf, record } from "./systemMetric
 export const lockDurations = [30, 60, 120, 300] as const;
 export type LockDuration = (typeof lockDurations)[number];
 
-export type LockState = { state: "locked"; endsAtMs: number } | { state: "unlocked"; reason?: "click" | "time" | "stopped" };
+const unlockReasons = ["click", "time", "stopped", "switchedOff"] as const;
+
+export type LockState = { state: "locked"; endsAtMs: number } | { state: "unlocked"; reason?: (typeof unlockReasons)[number] };
 
 export type LockStart = { kind: "locked"; endsAtMs: number } | { kind: "notAllowed" | "busy" | "unsupported" };
 
@@ -17,7 +19,7 @@ export function parseLockState(payload: unknown): LockState {
     return { state: "locked", endsAtMs: nonNegativeInteger(fields.endsAtMs, "endsAtMs") };
   }
   if (fields.state === "unlocked") {
-    return fields.reason === undefined ? { state: "unlocked" } : { state: "unlocked", reason: oneOf(["click", "time", "stopped"] as const, fields.reason, "reason") };
+    return fields.reason === undefined ? { state: "unlocked" } : { state: "unlocked", reason: oneOf(unlockReasons, fields.reason, "reason") };
   }
   throw new ContractError("state");
 }

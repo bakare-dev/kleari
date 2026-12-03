@@ -210,6 +210,13 @@ impl FilesState {
             .map(|item| item.chosen.path.clone())
     }
 
+    /// The path of a found item that is still there, to show in Finder. `None` for an ID no
+    /// scan produced and for something that has since gone.
+    pub fn existing_path(&self, id: &str) -> Option<PathBuf> {
+        let path = self.path(id)?;
+        path.symlink_metadata().is_ok().then_some(path)
+    }
+
     /// A found folder's path and identity, to open it in the Browse view.
     pub fn folder(&self, id: &str) -> Option<(PathBuf, FileStat)> {
         lock(&self.found)
@@ -219,7 +226,8 @@ impl FilesState {
     }
 
     /// What `ids` stand for, ready for the review. In a group where one copy must be kept, if
-    /// every member was asked for, the group's first (the one the page marks Keep) is held back.
+    /// every member was asked for, the group's first (the default to keep) is held back. The
+    /// page may mark another member as kept; it then never asks for every member.
     pub fn chosen(&self, ids: &[String]) -> Vec<Chosen> {
         let found = lock(&self.found);
         let asked: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();

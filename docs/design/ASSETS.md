@@ -2,15 +2,26 @@
 
 ## Current repository assets
 
-The repository currently contains Tauri application icons at
-`apps/desktop/src-tauri/icons/icon.png`, `apps/desktop/src-tauri/icons/icon.icns` and the
-editable source `apps/desktop/src-tauri/icons/kleari.svg`. They are the v2 **Navigator**
-mark from [`v2/brand/`](v2/brand/): an orbit ellipse, a pilot arrow and a dot on a
-`#6CC4FF` → `#2F6FED` → `#6D3FE0` squircle. Regenerate the PNG and ICNS from
-`v2/brand/png/icon_1024.png` with `pnpm tauri icon <file> -o <temporary directory>` and copy
-only the files `tauri.conf.json` references. These are app identity assets, not UI mockups
-or screenshots. Brand rules: don't recolour the icon; below 32 px use it without its shadow;
-in the menu bar use the one-colour template glyph (`v2/brand/menubar-glyph-template.svg`).
+The repository contains the Kleari **K** as its brand mark. `apps/desktop/src-tauri/icons/kleari-k.svg`
+is the source of truth: five angular ribbons filled by one top-to-bottom blue gradient
+(`#59C7F0` → `#3997EC` → `#2360E4`). Everything else is derived from it:
+
+| Asset | File | Notes |
+|---|---|---|
+| App icon source | `icons/kleari.svg` | The K on a light macOS-style tile, 1024 × 1024. |
+| App icon | `icons/icon.png` (1024), `icons/icon.icns` | Referenced by `tauri.conf.json`. |
+| Menu-bar icon | `icons/tray.svg`, `icons/tray-template.png` (22, @1x), `icons/tray-template@2x.png` (44), `icons/tray.rgba` | One-colour template image: black on transparent, so macOS tints it for light and dark menu bars. `tray.rgba` (44 × 44 raw RGBA) is what `menubar.rs` embeds. |
+| In-app mark | `apps/desktop/src/v2/shell/brand.tsx` (`KMark`, `Wordmark`) | Inline SVG of the same paths; beside the "Kleari" wordmark in the sidebar, setup and popover headers. |
+| Disk image window | `apps/desktop/src-tauri/dmg/background.svg` / `.png` | Carries the K; see `dmg/README.md`. |
+
+Rebuild every raster (PNG, ICNS, tray) with `apps/desktop/src-tauri/icons/generate.sh`
+(needs `rsvg-convert`, `iconutil` and `python3`, all on macOS or Homebrew). Don't use the
+supplied reference PNG for anything: it has a white background and jagged edges; always render
+from the SVG. Brand rules: don't recolour the K (the menu-bar template is the only one-colour
+form); taglines are "Your Mac. Understood. Optimised." (app and README) and "Know what's
+happening on your Mac." (menu bar). The earlier Navigator mark and its archives under
+[`v2/brand/`](v2/brand/) and `v2/source/` are kept as history only. These are app identity
+assets, not UI mockups or screenshots.
 
 `docs/design/references/kleari-ui-showcase-exploratory.png` is a generated, exploratory
 multi-screen mockup supplied by the product owner. It sets the visual direction (light

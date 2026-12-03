@@ -1023,3 +1023,50 @@ fn an_operation_waits_behind_a_settle_instead_of_failing() {
     drop(settle);
     assert!(operation.join().expect("joined"));
 }
+
+#[test]
+fn available_space_is_blocks_times_size_and_never_a_guess() {
+    use super::service::available_from;
+    assert_eq!(available_from(1_000, 4_096), Some(4_096_000));
+    // A genuine zero stays zero; an unreadable or absurd reading is unknown, not 0.
+    assert_eq!(available_from(0, 4_096), Some(0));
+    assert_eq!(available_from(10, 0), None);
+    assert_eq!(available_from(u64::MAX, 2), None);
+}
+
+#[test]
+fn the_list_reports_free_space_on_the_quarantine_volume_in_camel_case() {
+    let fx = Fixture::new("avail");
+    let store = Store::new(fx.root.join("data"));
+    fs::create_dir_all(store.path()).expect("folder");
+    let db = Database::in_memory();
+    let listed = list(&db, &store, None);
+    let QuarantineList::Available {
+        available_bytes, ..
+    } = &listed
+    else {
+        panic!("available");
+    };
+    assert!(available_bytes.is_some_and(|bytes| bytes > 0));
+    let json = serde_json::to_value(&listed).expect("json");
+    assert!(json["availableBytes"].is_u64());
+
+    // An unreadable volume serialises as null, present on the wire.
+    let missing = Store::new(fx.root.join("nowhere"));
+    let QuarantineList::Available {
+        available_bytes, ..
+    } = list(&db, &missing, None)
+    else {
+        panic!("available");
+    };
+    assert_eq!(available_bytes, None);
+    let shown = QuarantineList::Available {
+        folder: String::new(),
+        batches: Vec::new(),
+        available_bytes: None,
+    };
+    let json = serde_json::to_value(&shown).expect("json");
+    assert!(json
+        .get("availableBytes")
+        .is_some_and(serde_json::Value::is_null));
+}

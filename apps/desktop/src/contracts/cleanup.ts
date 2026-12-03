@@ -29,6 +29,7 @@ const whyNots = [
   "activeProject",
   "appleCache",
   "manageInXcode",
+  "manageInAndroidStudio",
   "userFile",
   "openInApp",
   "otherVolume",
@@ -202,6 +203,8 @@ export interface PlannedItem {
   category: FindingCategory;
   location: string;
   whyNot: WhyNot | null;
+  /** A Developer catalog ID for a known tool cache. */
+  tool: string | null;
 }
 
 export interface CleanupPreview {
@@ -264,7 +267,7 @@ export interface QuarantineBatchView {
 }
 
 export type QuarantineList =
-  | { status: "available"; folder: string; batches: QuarantineBatchView[] }
+  | { status: "available"; folder: string; batches: QuarantineBatchView[]; /** Free bytes on the quarantine volume; `null` when unreadable. */ availableBytes: number | null }
   | { status: "unavailable"; reason: HistoryUnavailableReason; folder: string };
 
 const restoreOutcomes = ["restored", "conflict", "folderMissing", "missing", "needsAccess", "unconfirmed", "notAllowed", "needsFolder", "failed"] as const;
@@ -452,6 +455,7 @@ export function parsePreview(payload: unknown): CleanupPreview {
         category: oneOf(findingCategories, item.category, `items[${index}].category`),
         location: text(item.location, `items[${index}].location`),
         whyNot: nullable(item.whyNot, (reason) => oneOf(whyNots, reason, `items[${index}].whyNot`)),
+        tool: nullable(item.tool, (tool) => text(tool, `items[${index}].tool`)),
       };
     }),
   };
@@ -535,6 +539,7 @@ export function parseQuarantine(payload: unknown): QuarantineList {
   return {
     status,
     folder,
+    availableBytes: nullable(fields.availableBytes, (bytes) => nonNegativeInteger(bytes, "availableBytes")),
     batches: list(fields.batches, "batches", MAX_FINDINGS).map((entry, index) => {
       const batch = record(entry, `batches[${index}]`);
       return {

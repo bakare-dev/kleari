@@ -3,6 +3,8 @@
 // arrive as `~/…` and are only ever sent back to name one to remove.
 
 import { scanModes, type ScanMode, type ScanOptionsInput } from "./cleanup";
+import { readQuickActions, type QuickActionId } from "../features/settings/quickActions";
+import { readPopoverCards, readPopoverRefresh, type PopoverCardId, type PopoverRefresh } from "../features/settings/popoverCards";
 import { ContractError, nonNegativeInteger, oneOf, record } from "./systemMetrics";
 
 export interface Preferences {
@@ -14,6 +16,9 @@ export interface Preferences {
   skipRecentDays: number;
   /** 0 is off. */
   quarantineReminderGb: number;
+  /** Storage Watch: alert when free space drops below this many GB (1 <= critical < attention <= 1000). */
+  storageAttentionGb: number;
+  storageCriticalGb: number;
   notifyScan: boolean;
   notifyQuarantine: boolean;
   notifySound: boolean;
@@ -39,6 +44,14 @@ export interface Preferences {
   betaUpdates: boolean | null;
   /** When Kleari scans on its own (read only), then notifies. */
   scanSchedule: ScanSchedule;
+  /** Menu bar quick actions: 1 to 6 distinct ids, in the order shown. */
+  quickActions: QuickActionId[];
+  /** Menu bar cards: 1 to 4 distinct ids, in the order shown. */
+  popoverCards: PopoverCardId[];
+  /** How often the menu bar window reads, while it is open. */
+  popoverRefresh: PopoverRefresh;
+  /** The menu bar window hides the busiest apps and recommendation details. */
+  popoverCompact: boolean;
 }
 
 export const scheduleFrequencies = ["off", "daily", "weekly"] as const;
@@ -158,6 +171,8 @@ function preferences(value: unknown, field: string): Preferences {
     minSizeMb: nonNegativeInteger(fields.minSizeMb, `${field}.minSizeMb`),
     skipRecentDays: nonNegativeInteger(fields.skipRecentDays, `${field}.skipRecentDays`),
     quarantineReminderGb: nonNegativeInteger(fields.quarantineReminderGb, `${field}.quarantineReminderGb`),
+    storageAttentionGb: storageGb(fields.storageAttentionGb, `${field}.storageAttentionGb`),
+    storageCriticalGb: storageGb(fields.storageCriticalGb, `${field}.storageCriticalGb`),
     notifyScan: boolean(fields.notifyScan, `${field}.notifyScan`),
     notifyQuarantine: boolean(fields.notifyQuarantine, `${field}.notifyQuarantine`),
     notifySound: boolean(fields.notifySound, `${field}.notifySound`),
@@ -174,12 +189,48 @@ function preferences(value: unknown, field: string): Preferences {
     checkForUpdates: boolean(fields.checkForUpdates, `${field}.checkForUpdates`),
     betaUpdates: fields.betaUpdates === null ? null : boolean(fields.betaUpdates, `${field}.betaUpdates`),
     scanSchedule: scanSchedule(fields.scanSchedule, `${field}.scanSchedule`),
+    quickActions: parseQuickActions(fields.quickActions, `${field}.quickActions`),
+    popoverCards: parsePopoverCards(fields.popoverCards, `${field}.popoverCards`),
+    popoverRefresh: parsePopoverRefresh(fields.popoverRefresh, `${field}.popoverRefresh`),
+    popoverCompact: boolean(fields.popoverCompact, `${field}.popoverCompact`),
   };
+}
+
+export function parseQuickActions(value: unknown, field: string): QuickActionId[] {
+  const actions = readQuickActions(value);
+  if (actions === null) {
+    throw new ContractError(field);
+  }
+  return actions;
+}
+
+export function parsePopoverCards(value: unknown, field: string): PopoverCardId[] {
+  const cards = readPopoverCards(value);
+  if (cards === null) {
+    throw new ContractError(field);
+  }
+  return cards;
+}
+
+export function parsePopoverRefresh(value: unknown, field: string): PopoverRefresh {
+  const refresh = readPopoverRefresh(value);
+  if (refresh === null) {
+    throw new ContractError(field);
+  }
+  return refresh;
 }
 
 function bounded(value: unknown, max: number, field: string): number {
   const number = nonNegativeInteger(value, field);
   if (number > max) {
+    throw new ContractError(field);
+  }
+  return number;
+}
+
+function storageGb(value: unknown, field: string): number {
+  const number = bounded(value, 1000, field);
+  if (number < 1) {
     throw new ContractError(field);
   }
   return number;
@@ -253,7 +304,11 @@ export interface Uninstalled {
   loginItemKept: string | null;
   /** macOS forgot the permissions it gave Kleari; false: the page gives the command. */
   permissionsReset: boolean;
+  /** An icon kept in the Dock: none, removed (the Dock restarted), or still there. */
+  dockIcon: (typeof dockIcons)[number];
 }
+
+const dockIcons = ["absent", "removed", "kept"] as const;
 
 export function parseUninstalled(payload: unknown): Uninstalled {
   const fields = record(payload, "$");
@@ -262,6 +317,7 @@ export function parseUninstalled(payload: unknown): Uninstalled {
     failed: parsePaths(fields.failed, "failed"),
     loginItemKept: fields.loginItemKept === null ? null : text(fields.loginItemKept, "loginItemKept"),
     permissionsReset: boolean(fields.permissionsReset, "permissionsReset"),
+    dockIcon: oneOf(dockIcons, fields.dockIcon, "dockIcon"),
   };
 }
 

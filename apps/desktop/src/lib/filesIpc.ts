@@ -22,3 +22,8 @@ export function openFoundFolder(id: string): Promise<string | null> {
 export function prepareFilesRemoval(ids: readonly string[]): Promise<CleanupPreview> {
   return call("prepare_files_removal", { ids }, parsePreview);
 }
+
+/** Shows a found item in Finder. Fails when the item is unknown or the file is gone. */
+export async function revealFilesItem(id: string): Promise<void> {
+  await call("reveal_files_item", { id }, () => undefined);
+}

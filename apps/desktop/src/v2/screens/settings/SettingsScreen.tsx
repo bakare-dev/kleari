@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Glyph, type IconName } from "../../ui/icons";
 import { Button, IconTile, Modal, PageHeader, ScrollBody, Segmented, Select, Stepper, Switch, Toast, useToast, type Status, type Tone } from "../../ui/components";
-import { detailFromHash, headingIdFor } from "../../shell/routes";
+import { detailFromHash, headingIdFor, navigate } from "../../shell/routes";
+import { Permissions } from "./Permissions";
 import type { AppearancePreference, AppearanceStorageStatus } from "../../../features/settings/appearance";
 import type { AccessFolder, FolderSource, LoginItem, NotificationAccess, Preferences, ScanSchedule, ScheduleFrequency, ScheduleStatus, SettingsState, Uninstalled } from "../../../contracts/settings";
 import type { ScanMode } from "../../../contracts/cleanup";
+import { STORAGE_CRITICAL_DEFAULT_GB, STORAGE_ATTENTION_DEFAULT_GB, STORAGE_MAX_GB, STORAGE_MIN_GB, storageThresholdProblem } from "../../../features/settings/storageWatch";
+import { QUICK_ACTIONS_DEFAULT, QUICK_ACTION_IDS, moveQuickAction, toggleQuickAction, type QuickActionId } from "../../../features/settings/quickActions";
+import { POPOVER_CARDS_DEFAULT, POPOVER_CARD_IDS, moveCard, readPopoverRefresh, toggleCard, type PopoverCardId } from "../../../features/settings/popoverCards";
 import type { NotificationKey, UninstallOutcome } from "../../../features/settings/useSettings";
 import { COPYRIGHT, DISCLAIMER_SHORT, legalDocuments } from "../../../features/legal/legal";
 import { openLegalDocument, reportProblem, showLog } from "../../../lib/legalIpc";
@@ -24,7 +28,7 @@ type Dialog =
   | { kind: "held"; message: string }
   | { kind: "uninstalled"; uninstalled: Uninstalled; quitProblem?: string };
 
-type Section = "general" | "scanning" | "access" | "quarantine" | "notifications" | "privacy" | "about";
+type Section = "general" | "scanning" | "access" | "permissions" | "quarantine" | "notifications" | "privacy" | "about";
 
 /** What a change came to: `null` when it took effect, otherwise what to tell the user. */
 type Change = Promise<string | null>;
@@ -65,6 +69,7 @@ export const sections: readonly { id: Section; label: string; blurb: string; ton
   { id: "general", label: "General", blurb: "Startup, appearance and the default scan", tone: "gray", icon: "gear" },
   { id: "scanning", label: "Scanning", blurb: "What Kleari leaves out of its findings", tone: "blue", icon: "search" },
   { id: "access", label: "Folders and access", blurb: "Folders Kleari may read", tone: "teal", icon: "folder" },
+  { id: "permissions", label: "Permissions", blurb: "What macOS lets Kleari use, and where to change it", tone: "violet", icon: "lock" },
   { id: "quarantine", label: "Quarantine", blurb: "Where moved items wait until you decide", tone: "orange", icon: "quarantine" },
   { id: "notifications", label: "Notifications", blurb: "When Kleari lets you know", tone: "red", icon: "bell" },
   { id: "privacy", label: "Privacy and safety", blurb: "What stays on this Mac, the activity log and built-in rules", tone: "green", icon: "shield" },
@@ -73,7 +78,7 @@ export const sections: readonly { id: Section; label: string; blurb: string; ton
 
 /** Settings › Notifications › Alerts: one switch per group (src-tauri/src/issues.rs). */
 const alertGroups: readonly { key: Extract<NotificationKey, "notifyStorage" | "notifyPerformance" | "notifyBattery" | "notifyLoginItems" | "notifyReminders">; label: string; sub: string }[] = [
-  { key: "notifyStorage", label: "Storage", sub: "Startup disk under 15% free or almost full (under 5%), a connected drive almost full, a large Trash" },
+  { key: "notifyStorage", label: "Storage", sub: "Startup disk below your Storage Watch sizes, a connected drive under 10% free, 5 GB or more in the Trash" },
   { key: "notifyPerformance", label: "Performance", sub: "Memory pressure that stays high or turns critical, the processor busy for 15 minutes" },
   { key: "notifyBattery", label: "Battery", sub: "Low (20%) and critical (10%), fully charged, fast drain, hot, service recommended, near its cycle limit, a Bluetooth device’s low battery" },
   { key: "notifyLoginItems", label: "Login items", sub: "A new app or agent set to start at login, or many of them" },
@@ -126,6 +131,34 @@ export function Group({ title, note, children }: { title: string; note?: ReactNo
   );
 }
 
+const quickActionText: Record<QuickActionId, { label: string; sub: string }> = {
+  largeFiles: { label: "Large Files", sub: "Jump to your biggest files" },
+  developer: { label: "Developer Cleanup", sub: "Caches and build leftovers from developer tools" },
+  quarantine: { label: "Recovery (quarantine)", sub: "Restore or permanently remove items Kleari moved aside" },
+  keyboardLock: { label: "Keyboard Lock", sub: "Lock the keyboard while you clean it" },
+  quickScan: { label: "Quick Scan", sub: "Opens Kleari and starts a standard scan when you click it" },
+  cleanup: { label: "Cleanup", sub: "Open Cleanup" },
+  storage: { label: "Storage", sub: "Open Storage" },
+  dashboard: { label: "Open Kleari", sub: "Open the main window" },
+};
+
+const popoverCardText: Record<PopoverCardId, { label: string; sub: string }> = {
+  storage: { label: "Storage", sub: "Free space on your Mac" },
+  memory: { label: "Memory", sub: "Memory in use and pressure" },
+  cpu: { label: "CPU", sub: "Processor load" },
+  battery: { label: "Battery", sub: "Charge and power source" },
+};
+
+/** Move up / Move down for one row of an ordered list; the ends are disabled. */
+function MoveButtons({ name, index, count, disabled, onMove }: { name: string; index: number; count: number; disabled: boolean; onMove: (by: -1 | 1) => void }) {
+  return (
+    <span className="set-move">
+      <Button variant="soft" size="sm" aria-label={`Move ${name} up`} disabled={disabled || index === 0} onClick={() => onMove(-1)}>Up</Button>
+      <Button variant="soft" size="sm" aria-label={`Move ${name} down`} disabled={disabled || index === count - 1} onClick={() => onMove(1)}>Down</Button>
+    </span>
+  );
+}
+
 function Badge({ status, children }: { status: Status; children: ReactNode }) {
   return <span className={`v2-pill v2-pill-${status} set-badge`}>{children}</span>;
 }
@@ -154,7 +187,7 @@ function scheduleTime(ms: number): string {
 
 /** Where the schedule stands, under its controls. */
 export function scheduleNote(schedule: ScanSchedule | undefined, status: ScheduleStatus | undefined): string {
-  const runs = "Scheduled scans only read, and run while Kleari is open or in the menu bar; Open at login keeps them going after a restart. A time missed meanwhile runs once when Kleari is next open.";
+  const runs = "Scheduled scans run while Kleari is open or in the menu bar; Open at login keeps them going after a restart. A time missed meanwhile runs once when Kleari is next open. Scheduled scans only read. They never move or delete anything; you review the findings in Smart Scan and approve each action.";
   if (!schedule || schedule.frequency === "off" || !status) {
     return runs;
   }
@@ -201,7 +234,7 @@ export function UninstallDialog(props: {
     );
   }
   if (dialog.kind === "uninstalled") {
-    const { moved, failed, loginItemKept, permissionsReset } = dialog.uninstalled;
+    const { moved, failed, loginItemKept, permissionsReset, dockIcon } = dialog.uninstalled;
     const partly = failed.length > 0 || loginItemKept !== null;
     return (
       <div className="v2-dialog-body v2-dialog-centered">
@@ -215,6 +248,10 @@ export function UninstallDialog(props: {
           <p className="v2-dialog-text">
             Open at login is still on ({loginItemKept}). Remove Kleari in System Settings › General › Login Items.
           </p>
+        )}
+        {dockIcon === "removed" && <p className="v2-dialog-text">Kleari’s icon was removed from the Dock.</p>}
+        {dockIcon === "kept" && (
+          <p className="v2-dialog-text">The Dock couldn’t be updated. If Kleari’s icon is still there, drag it off the Dock.</p>
         )}
         {permissionsReset ? (
           <p className="v2-dialog-text">macOS has also forgotten the permissions you gave Kleari.</p>
@@ -238,7 +275,7 @@ export function UninstallDialog(props: {
       <IconTile tone="red" icon="trash" size={52} glow />
       <h2 id="set-dialog-title" className="v2-dialog-title">Uninstall Kleari?</h2>
       <p className="v2-dialog-text">
-        Kleari tries to turn off Open at login (and tells you if macOS keeps it on), asks macOS to forget the permissions you gave it, then moves itself, its settings, activity history and caches to the Trash, and asks you to quit. Your own files stay where they are. You can put it back from the Trash until you empty it.
+        Kleari tries to turn off Open at login (and tells you if macOS keeps it on), asks macOS to forget the permissions you gave it, then moves itself, its settings, activity history and caches to the Trash, and asks you to quit. If Kleari’s icon is in the Dock, it removes it, and the Dock restarts for a moment. Your own files stay where they are. You can put it back from the Trash until you empty it.
       </p>
       {dialog.problem && <p role="alert" className="v2-dialog-text">{dialog.problem}</p>}
       <div className="v2-dialog-actions">
@@ -298,6 +335,47 @@ export function SettingsScreen(props: SettingsScreenProps) {
         canIncrease={preferences !== undefined && value < (extra ?? high)}
         onDecrease={() => set(key, stepped(value, -step, low, high, extra))}
         onIncrease={() => set(key, stepped(value, step, low, high, extra))}
+      />
+    );
+  };
+  // Storage Watch: each stepper stays inside the other's limit, so a saved pair is always valid.
+  const [quickHint, setQuickHint] = useState<string | null>(null);
+  const toggleQuick = (id: QuickActionId) => {
+    if (!preferences) {
+      return;
+    }
+    const toggled = toggleQuickAction(preferences.quickActions, id);
+    setQuickHint(toggled.hint);
+    if (toggled.hint === null) {
+      set("quickActions", [...toggled.actions]);
+    }
+  };
+  const [cardHint, setCardHint] = useState<string | null>(null);
+  const toggleCardPref = (id: PopoverCardId) => {
+    if (!preferences) {
+      return;
+    }
+    const toggled = toggleCard(preferences.popoverCards, id);
+    setCardHint(toggled.hint);
+    if (toggled.hint === null) {
+      set("popoverCards", [...toggled.cards]);
+    }
+  };
+  const quickOrder = preferences ? [...preferences.quickActions, ...QUICK_ACTION_IDS.filter((id) => !preferences.quickActions.includes(id))] : [...QUICK_ACTION_IDS];
+  const cardOrder = preferences ? [...preferences.popoverCards, ...POPOVER_CARD_IDS.filter((id) => !preferences.popoverCards.includes(id))] : [...POPOVER_CARD_IDS];
+  const storageProblem = preferences ? storageThresholdProblem(preferences.storageAttentionGb, preferences.storageCriticalGb) : null;
+  const storageStepper = (key: "storageAttentionGb" | "storageCriticalGb", label: string) => {
+    const value = preferences?.[key] ?? 0;
+    const low = key === "storageAttentionGb" ? Math.max(STORAGE_MIN_GB, (preferences?.storageCriticalGb ?? 0) + 1) : STORAGE_MIN_GB;
+    const high = key === "storageCriticalGb" ? Math.min(STORAGE_MAX_GB, (preferences?.storageAttentionGb ?? STORAGE_MAX_GB) - 1) : STORAGE_MAX_GB;
+    return (
+      <Stepper
+        label={label}
+        value={preferences ? `${value} GB` : "—"}
+        canDecrease={preferences !== undefined && value > low}
+        canIncrease={preferences !== undefined && value < high}
+        onDecrease={() => set(key, stepped(value, -1, low, high))}
+        onIncrease={() => set(key, stepped(value, 1, low, high))}
       />
     );
   };
@@ -386,6 +464,103 @@ export function SettingsScreen(props: SettingsScreenProps) {
                   label="Show in menu bar"
                   sub="Live readings a click away. Closing the window keeps Kleari running there; quit from the menu bar or with ⌘Q."
                   control={<Switch label="Show in menu bar" checked={preferences?.menuBar ?? true} disabled={!preferences} onChange={(on) => set("menuBar", on)} />}
+                />
+              </Group>
+              <Group title="Menu bar quick actions" note="Choose 1 to 6 shortcuts for the menu bar window. Use Move up and Move down to set their order.">
+                <fieldset className="set-quick">
+                  <legend className="set-row-label">Menu bar quick actions</legend>
+                  {quickOrder.map((id) => {
+                    const checkedIndex = preferences?.quickActions.indexOf(id) ?? -1;
+                    return (
+                    <div key={id} className="set-quick-item">
+                    <label className="set-row set-quick-row">
+                      <input
+                        type="checkbox"
+                        checked={preferences?.quickActions.includes(id) ?? false}
+                        disabled={!preferences}
+                        onChange={() => toggleQuick(id)}
+                      />
+                      <span className="v2-row-text">
+                        <span className="set-row-label">{quickActionText[id].label}</span>
+                        <span className="set-row-sub">{quickActionText[id].sub}</span>
+                      </span>
+                    </label>
+                    {checkedIndex >= 0 && preferences && (
+                      <MoveButtons
+                        name={quickActionText[id].label}
+                        index={checkedIndex}
+                        count={preferences.quickActions.length}
+                        disabled={false}
+                        onMove={(by) => set("quickActions", moveQuickAction(preferences.quickActions, id, by))}
+                      />
+                    )}
+                    </div>
+                    );
+                  })}
+                </fieldset>
+                {quickHint && <div role="status" className="set-note set-error">{quickHint}</div>}
+                <Row
+                  label="Reset to default"
+                  sub="Large Files, Developer Cleanup, Recovery and Keyboard Lock"
+                  control={<Button variant="soft" size="sm" disabled={!preferences} onClick={() => { setQuickHint(null); set("quickActions", [...QUICK_ACTIONS_DEFAULT]); }}>Reset to default</Button>}
+                />
+              </Group>
+              <Group title="Menu bar cards" note="Choose which cards the menu bar window shows, and their order. Readings only run while the menu bar window is open.">
+                <fieldset className="set-quick">
+                  <legend className="set-row-label">Menu bar cards</legend>
+                  {cardOrder.map((id) => {
+                    const checkedIndex = preferences?.popoverCards.indexOf(id) ?? -1;
+                    return (
+                      <div key={id} className="set-quick-item">
+                        <label className="set-row set-quick-row">
+                          <input type="checkbox" checked={checkedIndex >= 0} disabled={!preferences} onChange={() => toggleCardPref(id)} />
+                          <span className="v2-row-text">
+                            <span className="set-row-label">{popoverCardText[id].label}</span>
+                            <span className="set-row-sub">{popoverCardText[id].sub}</span>
+                          </span>
+                        </label>
+                        {checkedIndex >= 0 && preferences && (
+                          <MoveButtons
+                            name={popoverCardText[id].label}
+                            index={checkedIndex}
+                            count={preferences.popoverCards.length}
+                            disabled={false}
+                            onMove={(by) => set("popoverCards", moveCard(preferences.popoverCards, id, by))}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </fieldset>
+                {cardHint && <div role="status" className="set-note set-error">{cardHint}</div>}
+                <Row
+                  label="Reset to default"
+                  sub="Storage, Memory, CPU and Battery"
+                  control={<Button variant="soft" size="sm" disabled={!preferences} onClick={() => { setCardHint(null); set("popoverCards", [...POPOVER_CARDS_DEFAULT]); }}>Reset to default</Button>}
+                />
+              </Group>
+              <Group title="Menu bar refresh" note="Readings only run while the menu bar window is open.">
+                <Row
+                  label="Menu bar refresh"
+                  sub="How often the open menu bar window updates"
+                  control={
+                    <Select
+                      label="Menu bar refresh"
+                      value={preferences?.popoverRefresh ?? "standard"}
+                      options={[{ value: "standard", label: "Standard (every 2 s)" }, { value: "relaxed", label: "Relaxed (every 5 s, lighter on battery and CPU)" }]}
+                      onChange={(value) => {
+                        const refresh = readPopoverRefresh(value);
+                        if (refresh !== null) {
+                          set("popoverRefresh", refresh);
+                        }
+                      }}
+                    />
+                  }
+                />
+                <Row
+                  label="Compact menu bar"
+                  sub="Hides the busiest apps and recommendation details"
+                  control={<Switch label="Compact menu bar" checked={preferences?.popoverCompact ?? false} disabled={!preferences} onChange={(on) => set("popoverCompact", on)} />}
                 />
               </Group>
               <Group title="Look" note={appearanceNote}>
@@ -512,6 +687,21 @@ export function SettingsScreen(props: SettingsScreenProps) {
             </>
           )}
 
+          {section === "permissions" && (
+            <>
+              <Group title="macOS permissions" note="Everything is optional. Nothing is requested unless you press its button.">
+                {state ? <Permissions state={state} onOpenAtLogin={props.onOpenAtLogin} /> : <Row label={props.error ? "Permissions couldn’t be read" : "Reading permissions…"} control={null} />}
+              </Group>
+              <Group title="Login items and background items" note="Kleari shows what it can read and links to the macOS controls. It cannot change other apps’ permissions or settings.">
+                <Row
+                  label="See them on the System page"
+                  sub="Launch agents and daemons, with a link to Login Items in System Settings"
+                  control={<Button variant="soft" size="sm" onClick={() => navigate("system")}>Open System</Button>}
+                />
+              </Group>
+            </>
+          )}
+
           {section === "quarantine" && (
             <>
               <Group title="Storage">
@@ -552,6 +742,15 @@ export function SettingsScreen(props: SettingsScreenProps) {
                     <div className="set-steps"><AccessSteps kind="notifications" compact /></div>
                   </>
                 )}
+              </Group>
+              <Group
+                title="Storage Watch"
+                note={`Defaults: Attention ${STORAGE_ATTENTION_DEFAULT_GB} GB, Critical ${STORAGE_CRITICAL_DEFAULT_GB} GB; change them to suit you. These alerts only read free space and never delete anything; they follow the Storage switch above.`}
+              >
+                <div className="set-row"><span className="set-row-label">Alert when free space on this Mac drops below</span></div>
+                <Row label="Attention below" sub={`Default ${STORAGE_ATTENTION_DEFAULT_GB} GB`} control={storageStepper("storageAttentionGb", "attention size")} />
+                <Row label="Critical below" sub={`Default ${STORAGE_CRITICAL_DEFAULT_GB} GB`} control={storageStepper("storageCriticalGb", "critical size")} />
+                {storageProblem && <div role="alert" className="set-note set-error">{storageProblem}</div>}
               </Group>
               <Group title="Style">
                 <Row label="Play a sound" sub="Uses your macOS alert sound" control={<Switch label="Play a sound" checked={preferences?.notifySound ?? false} disabled={!preferences} onChange={(on) => set("notifySound", on)} />} />

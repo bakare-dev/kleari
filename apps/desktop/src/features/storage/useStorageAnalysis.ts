@@ -50,11 +50,12 @@ export function useStorageAnalysis(loaders: AnalysisLoaders = defaultAnalysisLoa
       return;
     }
     running.current = true;
-    setState((current) => ({ ...current, running: true, progress: null, stopped: false, error: null }));
+    const startedAtMs = Date.now();
+    setState((current) => ({ ...current, running: true, progress: null, stopped: false, error: null, startedAtMs, updatedAtMs: startedAtMs }));
     loaders
       .start((progress) => {
         if (mounted.current) {
-          setState((current) => (current.running ? { ...current, progress } : current));
+          setState((current) => (current.running ? { ...current, progress, updatedAtMs: Date.now() } : current));
         }
       })
       .then(
@@ -63,16 +64,16 @@ export function useStorageAnalysis(loaders: AnalysisLoaders = defaultAnalysisLoa
           if (mounted.current) {
             setState((current) =>
               result.status === "completed"
-                ? { running: false, progress: null, result, stopped: false, error: null }
+                ? { running: false, progress: null, result, stopped: false, error: null, startedAtMs: null, updatedAtMs: null }
                 : // A cancelled analysis covers only part of the disk; keep the last full one.
-                  { ...current, running: false, progress: null, stopped: true },
+                  { ...current, running: false, progress: null, stopped: true, startedAtMs: null, updatedAtMs: null },
             );
           }
         },
         (error: unknown) => {
           running.current = false;
           if (mounted.current) {
-            setState((current) => ({ ...current, running: false, progress: null, error: errorKind(error) }));
+            setState((current) => ({ ...current, running: false, progress: null, error: errorKind(error), startedAtMs: null, updatedAtMs: null }));
           }
         },
       );

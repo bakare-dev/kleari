@@ -14,7 +14,7 @@ use crate::persistence::{Database, Unavailable};
 const KEY: &str = "preferences.v1";
 const DAY_MS: u64 = 86_400_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Preferences {
     /// The mode Cleanup starts with.
@@ -69,6 +69,82 @@ pub struct Preferences {
     /// is none. Shown again when the notice's version goes up.
     #[serde(default)]
     pub disclaimer_seen: u32,
+    /// Storage Watch: the startup disk needs attention below this many GB free.
+    #[serde(default = "default_attention_gb")]
+    pub storage_attention_gb: u32,
+    /// Storage Watch: the startup disk is critical below this many GB free.
+    #[serde(default = "default_critical_gb")]
+    pub storage_critical_gb: u32,
+    /// The popover's quick actions, in order: 1 to 6 distinct ids from `QUICK_ACTION_IDS`.
+    #[serde(default = "default_quick_actions")]
+    pub quick_actions: Vec<String>,
+    /// The popover's cards, in display order: 1 to 4 distinct ids from `POPOVER_CARD_IDS`.
+    #[serde(default = "default_popover_cards")]
+    pub popover_cards: Vec<String>,
+    /// How often the popover refreshes its readings while open.
+    #[serde(default)]
+    pub popover_refresh: PopoverRefresh,
+    /// The popover uses tighter spacing.
+    #[serde(default)]
+    pub popover_compact: bool,
+}
+
+/// How often the open popover refreshes its readings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PopoverRefresh {
+    #[default]
+    Standard,
+    Relaxed,
+}
+
+/// The ids a popover card can have.
+pub const POPOVER_CARD_IDS: [&str; 4] = ["storage", "memory", "cpu", "battery"];
+
+pub fn default_popover_cards() -> Vec<String> {
+    POPOVER_CARD_IDS.map(str::to_owned).to_vec()
+}
+
+fn popover_cards_valid(cards: &[String]) -> bool {
+    (1..=POPOVER_CARD_IDS.len()).contains(&cards.len())
+        && cards.iter().enumerate().all(|(index, id)| {
+            POPOVER_CARD_IDS.contains(&id.as_str()) && !cards[..index].contains(id)
+        })
+}
+
+/// The ids a quick action can have; the popover knows what each one does.
+pub const QUICK_ACTION_IDS: [&str; 8] = [
+    "largeFiles",
+    "developer",
+    "quarantine",
+    "keyboardLock",
+    "quickScan",
+    "cleanup",
+    "storage",
+    "dashboard",
+];
+
+const MAX_QUICK_ACTIONS: usize = 6;
+
+pub fn default_quick_actions() -> Vec<String> {
+    ["largeFiles", "developer", "quarantine", "keyboardLock"]
+        .map(str::to_owned)
+        .to_vec()
+}
+
+fn quick_actions_valid(actions: &[String]) -> bool {
+    (1..=MAX_QUICK_ACTIONS).contains(&actions.len())
+        && actions.iter().enumerate().all(|(index, id)| {
+            QUICK_ACTION_IDS.contains(&id.as_str()) && !actions[..index].contains(id)
+        })
+}
+
+const fn default_attention_gb() -> u32 {
+    20
+}
+
+const fn default_critical_gb() -> u32 {
+    10
 }
 
 const fn on() -> bool {
@@ -151,6 +227,12 @@ impl Default for Preferences {
             notify_reminders: Some(false),
             setup_done: false,
             disclaimer_seen: 0,
+            storage_attention_gb: default_attention_gb(),
+            storage_critical_gb: default_critical_gb(),
+            quick_actions: default_quick_actions(),
+            popover_cards: default_popover_cards(),
+            popover_refresh: PopoverRefresh::default(),
+            popover_compact: false,
         }
     }
 }
@@ -195,7 +277,7 @@ impl Preferences {
     }
 
     /// Only the values the Settings page offers: sizes in steps of 10 MB up to 500, up to 90
-    /// days, up to 100 GB, and activity kept for 30 to 360 days in steps of 30, or a year.
+    /// days, up to 100 GB, 1 to 6 distinct quick actions, 1 to 4 distinct popover cards, Storage Watch limits of 1 to 1000 GB (critical below attention), and activity kept for 30 to 360 days in steps of 30, or a year.
     pub fn valid(&self) -> bool {
         let retention = self.retention_days == 365
             || (30..=360).contains(&self.retention_days) && self.retention_days.is_multiple_of(30);
@@ -206,6 +288,11 @@ impl Preferences {
             && self.skip_recent_days <= 90
             && self.quarantine_reminder_gb <= 100
             && retention
+            && self.storage_critical_gb >= 1
+            && self.storage_critical_gb < self.storage_attention_gb
+            && self.storage_attention_gb <= 1000
+            && quick_actions_valid(&self.quick_actions)
+            && popover_cards_valid(&self.popover_cards)
     }
 
     /// Whether update checks include betas: as chosen, or until then, whether this build is
@@ -250,7 +337,7 @@ pub fn inside_excluded(path: &Path, excluded: &[PathBuf]) -> bool {
 }
 
 /// What was read: the preferences in effect, and whether the stored ones had to be replaced.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Loaded {
     pub preferences: Preferences,
@@ -338,5 +425,132 @@ mod tests {
         .settled();
         assert!(!chosen.notifies(AlertGroup::Battery));
         assert!(!Preferences::default().notifies(AlertGroup::Storage));
+    }
+
+    #[test]
+    fn storage_watch_limits_default_and_are_checked() {
+        let defaults = Preferences::default();
+        assert_eq!(
+            (defaults.storage_attention_gb, defaults.storage_critical_gb),
+            (20, 10)
+        );
+        // Saved by an older Kleari, without the limits.
+        let mut stored = serde_json::to_value(&defaults).expect("json");
+        let fields = stored.as_object_mut().expect("object");
+        fields.remove("storageAttentionGb");
+        fields.remove("storageCriticalGb");
+        let old: Preferences = serde_json::from_value(stored).expect("old shape still loads");
+        assert_eq!(old, defaults);
+        let json = serde_json::to_value(&defaults).expect("json");
+        assert_eq!(json["storageAttentionGb"], 20);
+        assert_eq!(json["storageCriticalGb"], 10);
+        let with = |attention, critical| Preferences {
+            storage_attention_gb: attention,
+            storage_critical_gb: critical,
+            ..defaults.clone()
+        };
+        assert!(with(1000, 999).valid());
+        assert!(with(2, 1).valid());
+        assert!(!with(10, 10).valid());
+        assert!(!with(10, 20).valid());
+        assert!(!with(20, 0).valid());
+        assert!(!with(1001, 10).valid());
+    }
+
+    #[test]
+    fn quick_actions_default_and_old_saved_preferences() {
+        let defaults = Preferences::default();
+        assert_eq!(
+            defaults.quick_actions,
+            ["largeFiles", "developer", "quarantine", "keyboardLock"]
+        );
+        assert!(defaults.valid());
+        assert_eq!(
+            serde_json::to_value(&defaults).expect("json")["quickActions"][3],
+            "keyboardLock"
+        );
+        let mut stored = serde_json::to_value(&defaults).expect("json");
+        stored
+            .as_object_mut()
+            .expect("object")
+            .remove("quickActions");
+        let old: Preferences = serde_json::from_value(stored).expect("old shape still loads");
+        assert_eq!(old, defaults);
+    }
+
+    #[test]
+    fn quick_actions_are_checked() {
+        let with = |ids: &[&str]| Preferences {
+            quick_actions: ids.iter().map(|id| (*id).to_owned()).collect(),
+            ..Preferences::default()
+        };
+        assert!(with(&["dashboard"]).valid());
+        let reordered = with(&["storage", "cleanup", "quickScan"]);
+        assert!(reordered.valid());
+        assert_eq!(reordered.quick_actions[0], "storage");
+        assert!(with(&[
+            "largeFiles",
+            "developer",
+            "quarantine",
+            "keyboardLock",
+            "quickScan",
+            "cleanup"
+        ])
+        .valid());
+        assert!(!with(&["storage", "storage"]).valid());
+        assert!(!with(&["storage", "nope"]).valid());
+        assert!(!with(&["Storage"]).valid());
+        assert!(!with(&[]).valid());
+        assert!(!with(&[
+            "largeFiles",
+            "developer",
+            "quarantine",
+            "keyboardLock",
+            "quickScan",
+            "cleanup",
+            "storage"
+        ])
+        .valid());
+    }
+
+    #[test]
+    fn popover_options_default_and_old_saved_preferences() {
+        let defaults = Preferences::default();
+        assert_eq!(
+            defaults.popover_cards,
+            ["storage", "memory", "cpu", "battery"]
+        );
+        assert_eq!(defaults.popover_refresh, PopoverRefresh::Standard);
+        assert!(!defaults.popover_compact);
+        assert!(defaults.valid());
+        let mut stored = serde_json::to_value(&defaults).expect("json");
+        assert_eq!(stored["popoverRefresh"], "standard");
+        assert_eq!(stored["popoverCompact"], false);
+        let object = stored.as_object_mut().expect("object");
+        for key in ["popoverCards", "popoverRefresh", "popoverCompact"] {
+            object.remove(key);
+        }
+        let old: Preferences = serde_json::from_value(stored).expect("old shape still loads");
+        assert_eq!(old, defaults);
+        let relaxed: PopoverRefresh = serde_json::from_str("\"relaxed\"").expect("relaxed");
+        assert_eq!(relaxed, PopoverRefresh::Relaxed);
+        assert!(serde_json::from_str::<PopoverRefresh>("\"Relaxed\"").is_err());
+    }
+
+    #[test]
+    fn popover_cards_are_checked() {
+        let with = |ids: &[&str]| Preferences {
+            popover_cards: ids.iter().map(|id| (*id).to_owned()).collect(),
+            ..Preferences::default()
+        };
+        assert!(with(&["cpu"]).valid());
+        let reordered = with(&["battery", "cpu", "memory", "storage"]);
+        assert!(reordered.valid());
+        assert_eq!(reordered.popover_cards[0], "battery");
+        assert!(!with(&[]).valid());
+        assert!(!with(&["cpu", "cpu"]).valid());
+        assert!(!with(&["cpu", "disk"]).valid());
+        assert!(!with(&["CPU"]).valid());
+        assert!(!with(&["storage", "memory", "cpu", "battery", "storage"]).valid());
     }
 }

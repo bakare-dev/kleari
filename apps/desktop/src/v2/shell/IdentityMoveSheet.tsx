@@ -108,7 +108,7 @@ export function IdentityMoveSheet({ settings }: { settings: Settings }) {
         <div className="v2-dialog-head">
           <IconTile tone="blue" icon="lock" size={44} glow />
           <div className="v2-row-text">
-            <h2 id="identity-move-title" className="v2-dialog-title">Allow Kleari again</h2>
+            <h2 id="identity-move-title" className="v2-dialog-title" tabIndex={-1} data-autofocus>Allow Kleari again</h2>
             <span className="v2-card-note">
               This version of Kleari has a new identity on your Mac, so macOS asks for its permissions again. Your history, settings and quarantine came across as they were.
             </span>

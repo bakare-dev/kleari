@@ -177,6 +177,8 @@ pub fn run() {
             files_commands::cancel_files_scan,
             files_commands::prepare_files_removal,
             files_commands::open_found_folder,
+            files_commands::reveal_files_item,
+            activity::get_scan_change,
             maintenance_commands::get_maintenance_info,
             maintenance_commands::run_maintenance_task,
             maintenance_commands::prepare_launch_agent_removal,
@@ -207,6 +209,7 @@ pub fn run() {
             cleanup_commands::reveal_quarantine_item,
             cleanup_commands::choose_restore_folder,
             settings_commands::get_settings,
+            settings_commands::get_popover_layout,
             settings_commands::set_preferences,
             settings_commands::set_open_at_login,
             settings_commands::request_notifications,
@@ -246,7 +249,7 @@ pub fn run() {
             // system shortcuts back on before the process ends (a crash leaves that to the
             // next launch).
             if let tauri::RunEvent::Exit = _event {
-                mouse::keylock::stop_and_wait(std::time::Duration::from_millis(500));
+                mouse::release_input(_app);
                 log::note("kleari", "quit");
             }
         });

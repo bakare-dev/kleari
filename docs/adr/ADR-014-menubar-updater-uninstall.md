@@ -102,6 +102,15 @@
       find it in the Trash), runs `/usr/bin/tccutil reset All <identifier>` with no shell or
       environment, and the old identifier's reset through a stub if the move left it
       (ADR-024).
+    - Once the app has moved, if the Dock lists it (pinned or recent), removes only those
+      entries from the Dock's own settings (`com.apple.dock`, by bundle identifier) and sends
+      the Dock the signal `killall Dock` would, so macOS restarts it (no program is run). Only
+      this user's processes running the system Dock's own program are signalled. The icon is
+      reported removed only if a new Dock is seen within 5 seconds and its lists still don't
+      name Kleari. macOS has no way for an app to unpin itself, so this is the one time Kleari
+      changes another program's settings; the confirmation says so (owner's decision).
+      Known limit: macOS offers no compare-and-set for preferences, so a pin made by hand in
+      the instant between reading a list and writing it back would be lost.
     - The result lists what was moved and what wasn't, says whether macOS forgot Kleari's
       permissions (if not, it gives the `tccutil reset All dev.kleari.app` command to run),
       and offers only Quit.

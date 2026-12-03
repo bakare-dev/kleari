@@ -85,8 +85,11 @@ including at login if you turn that on.
 
 ## Permissions Kleari may ask for
 
-Nothing is granted by default, and Kleari works without any of these. It asks only when you
-use the feature.
+Kleari works without any of these, and every one is optional. The first-run guide lists each
+permission, explains what it is for and which features need it, and shows whether it is granted.
+Where a permission is missing, its row has a button that opens the right pane of System Settings
+(for Notifications, a button that asks macOS first), and you can skip any of them. Nothing is
+requested until you press its button, and you can change any of it later in Settings.
 
 - **Downloads, Desktop, Documents, Movies:** read only when you choose Grant access in
   Cleanup, so a Deep scan can look for large and old files.
@@ -128,9 +131,20 @@ Kleari stays where it is until a newer stable release comes out.
 2. Open **Settings › About** and choose **Uninstall…**. Kleari tries to turn off Open at
    login, asks macOS to forget the permissions you gave it (it runs
    `tccutil reset All dev.kleari.app`), then moves itself and its settings, history and
-   caches to the Trash, and lists what it moved. Your own files aren't touched.
+   caches to the Trash, and lists what it moved. Your own files aren't touched. If Kleari's
+   icon is in the Dock, it removes that too, and the Dock restarts for a moment.
 3. If it says macOS couldn't clear the permissions, run the command it shows in Terminal:
    `tccutil reset All dev.kleari.app`. Then choose **Quit Kleari**.
+
+### Uninstalling on 1.0.0
+
+Kleari 1.0.0 has a bug: Uninstall can run while the Mouse event tap (or a keyboard lock) is
+still active, so the keyboard and clicks freeze while the pointer still moves. Before
+uninstalling, quit Kleari from the menu bar or turn the Mouse settings off, then uninstall.
+If input freezes, wait, force-quit Kleari from another device over SSH, or hold the power
+button to log out or restart. Fixed in 1.1.0, where uninstall first stops the keyboard lock,
+shortcut recording and mouse tap, and refuses if it can't. Updates are never forced; Kleari
+offers 1.1.0 in Settings › About.
 
 As Kleari quits, macOS may write `~/Library/WebKit/dev.kleari.app` once more (it holds
 only the light/dark choice); move it to the Trash too if you want nothing left.
