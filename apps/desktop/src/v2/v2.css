@@ -547,6 +547,12 @@ input[type="checkbox"]:disabled {
   border-top: 0;
 }
 
+/* A long name never breaks "200 KB" over two lines. */
+.v2-info-list strong {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .v2-facts {
   display: flex;
   flex-direction: column;
@@ -1350,6 +1356,11 @@ input[type="checkbox"]:disabled {
   font-weight: 700;
 }
 
+/* A heading focused only to keep focus off the buttons shows no ring. */
+.v2-dialog-title[tabindex="-1"]:focus {
+  outline: none;
+}
+
 .v2-dialog-text {
   margin: 0;
   color: var(--mp-text-2);
@@ -1633,6 +1644,14 @@ input[type="checkbox"]:disabled {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* Narrow: the state sits above its switch, leaving the row's text and button their room. */
+@media (max-width: 960px) {
+  .setup-state {
+    flex-direction: column;
+    align-items: flex-end;
+  }
 }
 
 /* The sidebar's ⓘ: the "use at your own risk" notice on hover or focus; a click opens About. */

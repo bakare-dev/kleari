@@ -3,7 +3,8 @@
 What the Developer page detects, what recreates it, and what Kleari will and will not move.
 Detection and eligibility are decided in Rust (`developer/catalog.rs`, `developer/projects.rs`,
 `cleanup/policy.rs`); the interface only displays the result. Nothing here is a promise that
-something is unneeded: removal moves an item to Kleari's quarantine, and it can be restored.
+something is unneeded: nothing is removed until you approve a preview, where you choose Kleari's
+quarantine (restorable) or permanent delete.
 
 ## Caches (fixed locations)
 
@@ -28,10 +29,25 @@ something is unneeded: removal moves an item to Kleari's quarantine, and it can 
 | Go module cache | `~/go/pkg/mod` | `go`, on the next build | Low | Yes |
 | Go build cache | `~/Library/Caches/go-build` | `go`, on the next build | Low | Yes |
 | Android emulators (AVD) | `~/.android/avd` | Not recreated: holds emulator user data | Medium | Inspect only |
-| Android SDK | `~/Library/Android/sdk` | Android Studio, SDK Manager | Medium | Inspect only |
+| Android SDK | `~/Library/Android/sdk` | Downloading it again (Android Studio, command-line tools) | Medium | Only without Android Studio, and not while anything in it is open |
 
 Inspect only means listed and sized, never selectable and never moved. Manage those in Xcode
 or Android Studio.
+
+### Android SDK
+
+While Android Studio is installed the SDK is inspect only. Android Studio is looked for by
+its bundle ID (`com.google.android.studio`, including preview builds, under any name) in
+`/Applications`, `/Applications/Utilities`, `~/Applications` and their subfolders, and in the
+folder older JetBrains Toolbox versions use. If any of that can't be read, it counts as
+installed. A copy kept anywhere else isn't found.
+
+Without Android Studio the SDK can be selected as "Check first": it is never preselected or
+picked by "Select low risk", and it goes through the same preview as other items.
+Command-line tools such as Flutter, React Native or Gradle may still use it, and removing it
+means downloading it again. It is held while anything in it is open (adb, an emulator,
+Gradle). Both checks run again at preview and before it is moved or deleted. Cleanup scans
+never list it.
 
 ## Projects (found by marker file)
 
@@ -80,4 +96,5 @@ request. Kleari never removes Docker volumes, containers or images.
 - Source code, and any `.git` folder.
 - Anything under `Library/Application Support`, Mail, Messages, iCloud or Group Containers.
 - Anything reached through a symlink, on a non-local volume, or in a folder excluded in Settings.
-- Android emulator data (`~/.android/avd`) and the Android SDK: listed, never moved.
+- Android emulator data (`~/.android/avd`): listed, never moved. The Android SDK: never
+  moved while Android Studio is installed.

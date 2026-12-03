@@ -38,9 +38,9 @@ test("Accessibility not allowed opens its pane; unsupported or unread is unavail
   }
 });
 
-test("a login item enabled but blocked opens Login Items", () => {
+test("a login item enabled but blocked needs approval and opens Login Items", () => {
   const r = row({ loginItem: "requiresApproval" }, "loginItems");
-  assert.equal(r.state, "notGranted");
+  assert.equal(r.state, "needsApproval");
   assert.deepEqual(r.action, { kind: "openPane", pane: "loginItems" });
 });
 

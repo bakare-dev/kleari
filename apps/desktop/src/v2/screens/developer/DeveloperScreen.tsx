@@ -160,7 +160,7 @@ export function DeveloperScreen(props: DeveloperScreenProps) {
       <PageHeader
         title="Developer"
         headingId={headingIdFor("developer")}
-        subtitle="Toolchains, caches and build output. Most of it rebuilds itself; nothing moves until you approve it in Cleanup."
+        subtitle="Toolchains, caches and build output. Most of it rebuilds itself; nothing is removed until you approve it."
         actions={
           <>
             <Button
@@ -194,7 +194,7 @@ export function DeveloperScreen(props: DeveloperScreenProps) {
             <li>A project needs a marker file, such as package.json or Cargo.toml.</li>
             <li>Folders in use by an app are shown as active and can’t be chosen.</li>
             <li>Docker is shown as totals only, and Kleari never removes Docker volumes.</li>
-            <li>Everything goes through a preview and quarantine before anything moves.</li>
+            <li>Everything is previewed first; you then choose quarantine or permanent delete.</li>
           </ul>
           <span className="v2-card-note">Detection rules: see docs/developer-rules.md in the Kleari repository.</span>
         </details>
@@ -256,18 +256,22 @@ export function DeveloperScreen(props: DeveloperScreenProps) {
                         <button type="button" className="dev-row-main" aria-pressed={focused?.id === entry.id} onClick={() => setFocus(entry.id)}>
                           <IconTile tone={entry.tone} icon={entry.icon} size={30} />
                           <span className="v2-row-text">
-                            <span className="v2-row-title">{entry.name}</span>
+                            <span className="v2-row-title v2-ellipsis">{entry.name}</span>
                             <span className="v2-row-sub v2-ellipsis">{entry.sub}</span>
+                            {(entry.largeDependencies || entry.quietNote) && (
+                              <span className="dev-notes">
+                                {entry.largeDependencies && (
+                                  <span title={LARGE_DEPENDENCIES_TIP}><Pill status="muted">Large dependencies</Pill></span>
+                                )}
+                                {entry.quietNote && (
+                                  <span title={QUIET_TIP}><Pill status="muted">{entry.quietNote}</Pill></span>
+                                )}
+                              </span>
+                            )}
                           </span>
                         </button>
                         <span className="dev-size">{size(entry)}</span>
                         <span className="dev-pill">
-                          {entry.largeDependencies && (
-                            <span title={LARGE_DEPENDENCIES_TIP}><Pill status="muted">Large dependencies</Pill></span>
-                          )}
-                          {entry.quietNote && (
-                            <span title={QUIET_TIP}><Pill status="muted">{entry.quietNote}</Pill></span>
-                          )}
                           <Pill status={pill.status}>{pill.label}</Pill>
                         </span>
                       </li>

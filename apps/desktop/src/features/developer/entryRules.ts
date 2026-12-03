@@ -1,5 +1,22 @@
-// Which review items a Developer row sends to the preview. Information-only rows (such as the
-// Android emulators and SDK) never send any, even if the backend gave one.
+// How a Developer row may be removed. Information-only rows (such as the Android emulators)
+// never send a review item, even if the backend gave one. A row with `whenOffered` (the
+// Android SDK) is information only until the backend gives it one.
+
+interface Rules {
+  risk: "low" | "check" | "xcode" | "active" | "info";
+  after: string;
+  inspectOnly?: boolean;
+}
+
+export const androidSdkWhenOffered = {
+  risk: "check",
+  after: "Android Studio isn't installed, but other tools such as Flutter, React Native, Gradle or IntelliJ IDEA may still use this SDK; removing it means downloading it again.",
+} as const;
+
+export function resolveRules(meta: Rules & { whenOffered?: Pick<Rules, "risk" | "after"> }, reviewId: string | null): Rules {
+  const { risk, after, inspectOnly, whenOffered } = meta;
+  return whenOffered && reviewId !== null ? { ...whenOffered, inspectOnly: false } : { risk, after, inspectOnly };
+}
 
 export function reviewIdsFor(inspectOnly: boolean | undefined, reviewId: string | null): string[] {
   return inspectOnly === true || reviewId === null ? [] : [reviewId];

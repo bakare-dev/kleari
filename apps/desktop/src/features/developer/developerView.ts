@@ -11,7 +11,7 @@ import type { IconName } from "../../v2/ui/icons";
 import type { Tone } from "../../v2/ui/components";
 import { plural } from "../../v2/ui/format";
 import { quietNote } from "./projectSignal";
-import { reviewIdsFor } from "./entryRules";
+import { androidSdkWhenOffered, resolveRules, reviewIdsFor } from "./entryRules";
 
 const GB = 1_000_000_000;
 const DAY_MS = 86_400_000;
@@ -29,6 +29,8 @@ interface CacheMeta {
   after: string;
   /** Kleari only shows its size; it never offers to remove it. */
   inspectOnly?: boolean;
+  /** Replaces the risk and consequence when the backend offers to remove it. */
+  whenOffered?: { risk: DevRisk; after: string };
 }
 
 export const cacheMeta: Record<string, CacheMeta> = {
@@ -53,7 +55,7 @@ export const cacheMeta: Record<string, CacheMeta> = {
   poetry: { name: "Poetry cache", tool: "Poetry", tone: "yellow", icon: "package", risk: "low", what: "Packages Poetry downloaded for your Python projects.", after: "Poetry downloads packages again on next install." },
   cargoGit: { name: "Cargo git dependencies", tool: "Cargo", tone: "orange", icon: "package", risk: "low", what: "Git repositories Cargo fetched for your Rust projects.", after: "Cargo fetches git dependencies again on next build." },
   androidAvd: { name: "Android emulators", tool: "Android", tone: "green", icon: "phone", risk: "info", inspectOnly: true, what: "The virtual devices your Android emulator runs, with their saved data.", after: "Contains your emulator's saved data, so Kleari only shows its size." },
-  androidSdk: { name: "Android SDK", tool: "Android", tone: "green", icon: "code", risk: "info", inspectOnly: true, what: "Platforms and tools installed for Android development.", after: "Reinstalled through Android Studio's SDK Manager. Kleari only shows its size." },
+  androidSdk: { name: "Android SDK", tool: "Android", tone: "green", icon: "code", risk: "info", inspectOnly: true, what: "Platforms and tools installed for Android development.", after: "Reinstalled through Android Studio's SDK Manager. Kleari only shows its size.", whenOffered: androidSdkWhenOffered },
   goBuild: { name: "Go build cache", tool: "Go", tone: "teal", icon: "layers", risk: "low", what: "Compiled packages Go keeps to build faster.", after: "The next go build compiles them again. It is slower once." },
 };
 
@@ -102,6 +104,7 @@ function parts(list: readonly MeasuredPart[]) {
 
 export function cacheEntry(cache: CacheResult): DevEntry {
   const meta = cacheMeta[cache.id] ?? unknownCache;
+  const rules = resolveRules(meta, cache.reviewId);
   return {
     id: cache.id,
     name: meta.name,
@@ -109,16 +112,16 @@ export function cacheEntry(cache: CacheResult): DevEntry {
     dateMs: null,
     gb: toGb(cache.measured.bytes),
     lowerBound: cache.measured.lowerBound,
-    risk: meta.risk,
+    risk: rules.risk,
     tone: meta.tone,
     icon: meta.icon,
     path: cache.locations.join(", "),
     meta: plural(cache.measured.files, "file"),
     what: meta.what,
-    after: meta.after,
+    after: rules.after,
     parts: parts(cache.measured.parts),
-    reviewIds: reviewIdsFor(meta.inspectOnly, cache.reviewId),
-    inspectOnly: meta.inspectOnly,
+    reviewIds: reviewIdsFor(rules.inspectOnly, cache.reviewId),
+    inspectOnly: rules.inspectOnly,
   };
 }
 

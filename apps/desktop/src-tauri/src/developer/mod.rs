@@ -5,6 +5,7 @@
 //! stored; the result goes to the window that asked.
 
 // Cleanup reuses the catalog, project search, Docker read and safe measuring.
+pub(crate) mod android;
 pub(crate) mod catalog;
 pub(crate) mod docker;
 mod measure;
@@ -259,6 +260,30 @@ pub fn scan(
     open: Option<&OpenPaths>,
     cancel: &AtomicBool,
     started_at_ms: u64,
+    progress: impl FnMut(ScanProgress),
+) -> DeveloperScan {
+    scan_with(
+        &crate::apps::app_folders(home),
+        home,
+        added,
+        excluded,
+        open,
+        cancel,
+        started_at_ms,
+        progress,
+    )
+}
+
+/// `scan`, with Android Studio looked for in `app_folders`.
+#[allow(clippy::too_many_arguments)]
+fn scan_with(
+    app_folders: &[PathBuf],
+    home: Option<&Path>,
+    added: &[PathBuf],
+    excluded: &[PathBuf],
+    open: Option<&OpenPaths>,
+    cancel: &AtomicBool,
+    started_at_ms: u64,
     mut progress: impl FnMut(ScanProgress),
 ) -> DeveloperScan {
     let started = std::time::Instant::now();
@@ -266,7 +291,7 @@ pub fn scan(
     // node_modules, so the store and the projects aren't counted twice.
     let mut links = Links::default();
     let mut review = Vec::new();
-    let caches = caches(
+    let mut caches = caches(
         home,
         excluded,
         &mut links,
@@ -275,6 +300,14 @@ pub fn scan(
         &mut review,
         &mut progress,
     );
+    // The Android SDK can be sent to removal only without Android Studio; checked again
+    // when it is prepared and before it moves.
+    if let Some(sdk) = caches.iter_mut().find(|cache| cache.id == android::SDK_ID) {
+        if !android::studio_absent(home, app_folders) {
+            review.retain(|item| item.kind != ReviewKind::Cache(android::SDK_ID));
+            sdk.review_id = None;
+        }
+    }
 
     let roots: Vec<PathBuf> = search_roots(home, added)
         .into_iter()
@@ -725,7 +758,7 @@ mod tests {
     }
 
     #[test]
-    fn android_folders_are_listed_and_sized_but_policy_keeps_them_inspect_only() {
+    fn android_folders_are_listed_and_sized_and_policy_defaults_to_inspect_only() {
         use crate::cleanup::policy::{self, Eligibility, Facts, Kind, WhyNot};
         let home = ecosystem_home("android");
         write(&home, ".android/avd/Pixel.avd/userdata.img", 1_500_000);
@@ -760,6 +793,7 @@ mod tests {
                 larger_than: 0,
                 same_volume: true,
                 owner_removed: false,
+                android_studio_absent: false,
             };
             let assessment = policy::assess(&Kind::Catalog(id), &facts);
             assert_eq!(assessment.eligibility, Eligibility::InspectOnly, "{id}");

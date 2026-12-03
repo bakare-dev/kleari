@@ -381,6 +381,7 @@ tr.open .rev-more {
 
 .rev-legend {
   margin: 0;
+  padding: 0 28px 10px;
   font-size: 12px;
 }
 

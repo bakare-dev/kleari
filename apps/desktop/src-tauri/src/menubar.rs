@@ -21,7 +21,7 @@ pub const POPOVER: &str = "popover";
 const MAIN: &str = "main";
 /// The popover's width in points, and its height until its page asks for its own
 /// (`fit_popover`): the room it has before it first opens under the icon.
-const POPOVER_WIDTH: f64 = 340.0;
+const POPOVER_WIDTH: f64 = 400.0;
 const POPOVER_HEIGHT: f64 = 726.0;
 /// Never shorter than this, whatever the page asks: the header and the buttons stay usable.
 const POPOVER_MIN_HEIGHT: f64 = 160.0;
@@ -456,13 +456,16 @@ mod tests {
     fn the_popover_stays_on_screen() {
         let screen = Some((0.0, 1000.0));
         // Centred under an icon in the middle of the menu bar.
-        assert_eq!(popover_x(500.0, 340.0, 8.0, screen), 330.0);
+        assert_eq!(popover_x(500.0, POPOVER_WIDTH, 8.0, screen), 300.0);
         // Pulled in from the right edge, and from the left.
-        assert_eq!(popover_x(990.0, 340.0, 8.0, screen), 652.0);
-        assert_eq!(popover_x(20.0, 340.0, 8.0, screen), 8.0);
+        assert_eq!(popover_x(990.0, POPOVER_WIDTH, 8.0, screen), 592.0);
+        assert_eq!(popover_x(20.0, POPOVER_WIDTH, 8.0, screen), 8.0);
         // A second screen to the left of the main one.
-        assert_eq!(popover_x(-30.0, 340.0, 8.0, Some((-1200.0, 0.0))), -348.0);
-        assert_eq!(popover_x(100.0, 340.0, 8.0, None), 0.0);
+        assert_eq!(
+            popover_x(-30.0, POPOVER_WIDTH, 8.0, Some((-1200.0, 0.0))),
+            -408.0
+        );
+        assert_eq!(popover_x(100.0, POPOVER_WIDTH, 8.0, None), 0.0);
     }
 
     #[test]

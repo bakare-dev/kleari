@@ -24,11 +24,13 @@ All notable user-facing changes to Kleari are documented here. This file follows
 - **Files:** Show in Finder on Large & Old and Duplicates, a Location filter, badges for installers, disk images and archives, a note that age alone is not a reason to remove a file, and a plain explanation of how duplicates are matched.
 - **Smart Scan:** shows what changed since the previous scan of the same kind (an estimate, not space freed).
 - **Similar photos:** choose which photo to keep, and show any of them in Finder.
-- **Permissions and privacy** in Settings shows the same permission list as the first-run guide, with links to the macOS controls. The System page explains what memory pressure and thermal state mean.
-- **Developer:** adds the Poetry and Cargo git caches, shows the size of Android emulators and the Android SDK (for information only), detects Go projects, flags unusually large dependency folders, notes projects with no recent commits, and explains how Kleari decides. Detection rules are in `docs/developer-rules.md`.
+- **Permissions** in Settings shows the same permission list as the first-run guide, with links to the macOS controls. The System page explains what memory pressure and thermal state mean.
+- **Developer:** adds the Poetry and Cargo git caches, shows the size of Android emulators (for information only) and the Android SDK, detects Go projects, flags unusually large dependency folders, notes projects with no recent commits, and explains how Kleari decides. Detection rules are in `docs/developer-rules.md`.
 
 ### Changed
 
+- The menu-bar popover is wider and split into Overview, Activity and Actions tabs, so it is much shorter.
+- **Developer:** when Android Studio isn't installed, you can remove the Android SDK after checking it; Android emulators stay for information only.
 - A Cleanup scan, yours or a scheduled one, and a move, restore or delete no longer run at the same time; Kleari asks you to wait for the one already running.
 - **Smart Scan.** The Cleanup page's guided scan is now called Smart Scan. Findings show how confident Kleari is about what each item is, and a folder and the files inside it are counted once, not twice.
 - Opening the menu-bar popover no longer measures the Trash or looks through your apps; it reads only what it shows. Readings shared between the popover and the windows are sampled once, not repeatedly.

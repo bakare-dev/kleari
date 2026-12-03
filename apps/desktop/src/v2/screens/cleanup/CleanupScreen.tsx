@@ -666,7 +666,7 @@ export function CleanupScreen(props: CleanupScreenProps) {
               {lastScan.categories.map((category) => (
                 <div key={category.name} className="clean-last-cat">
                   <span className="clean-last-name"><Dot tone={category.tone} />{category.name}</span>
-                  <span className="clean-last-size">{formatGb(category.gb)} <span>· {category.items} items</span></span>
+                  <span className="clean-last-size">{formatGb(category.gb)} <span>· {plural(category.items, "item")}</span></span>
                   <span className="clean-last-pills">
                     <Pill status={category.riskStatus}>{category.risk}</Pill>
                     <Pill status={category.eligibilityStatus}>{category.eligibility}</Pill>

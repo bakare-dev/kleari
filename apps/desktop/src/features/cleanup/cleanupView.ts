@@ -507,7 +507,7 @@ export function reviewSubtitle(review: ReviewList | null, nowMs: number): string
   }
   const eligible = review.findings.filter((finding) => finding.eligibility === "eligible");
   const scan = review.scan ? `From the ${review.scan.mode === "dev" ? "developer" : review.scan.mode} scan, ${when(review.scan.startedAtMs, nowMs).toLowerCase()}${review.scan.cancelled ? " (stopped early)" : ""}` : "Items you sent";
-  return `${scan} · ${plural(review.findings.length, "item")}, ${plural(eligible.length, "eligible")}. Risk and eligibility are shown separately.`;
+  return `${scan} · ${plural(review.findings.length, "item")}, ${eligible.length.toLocaleString("en-US")} eligible. Risk and eligibility are shown separately.`;
 }
 
 export function lastScanSummary(review: ReviewList | null, nowMs: number): LastScanSummary | null {

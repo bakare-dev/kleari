@@ -340,7 +340,7 @@ export function AppsScreen(props: AppsScreenProps) {
         <FloatingBar>
           <div className="v2-float-text">
             <span role="status" className="v2-float-title">{picked.length > 0 ? `${picked.length} selected · ${formatGb(gb(pickedBytes))}` : "Nothing selected"}</span>
-            <span className="v2-float-sub">You'll see exactly what will go before anything moves, and it goes to quarantine, so you can put it back.</span>
+            <span className="v2-float-sub">You'll see exactly what will go, then choose quarantine (restorable) or permanent delete.</span>
           </div>
           <div className="v2-float-actions">
             {choosableShown.length > 0 && (

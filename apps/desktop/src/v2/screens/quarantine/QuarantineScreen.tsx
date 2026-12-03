@@ -342,7 +342,7 @@ export function QuarantineScreen(props: QuarantineScreenProps) {
           </ul>
           <label className={`v2-ack v2-ack-danger${acknowledged ? " on" : ""}`}>
             <input type="checkbox" checked={acknowledged} onChange={() => setAcknowledged(!acknowledged)} />
-            <span>I understand these {picked.length} items will be deleted for good.</span>
+            <span>I understand {picked.length === 1 ? "this item" : `these ${plural(picked.length, "item")}`} will be deleted for good.</span>
           </label>
           <div className="v2-dialog-actions q-delete-actions">
             <Button variant="secondary" onClick={() => setDialog(null)}>Cancel</Button>

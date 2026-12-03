@@ -68,7 +68,10 @@ const fileIcon: Record<FileCategory, IconName> = {
 };
 
 const AGE_CAUTION =
-  "A file being old or large doesn’t mean you don’t need it. Check what it is before you send it to quarantine; nothing is deleted until you approve it.";
+  "A file being old or large doesn’t mean you don’t need it. Check what it is before you remove it; nothing is removed until you approve it.";
+
+/** The same caution in one line, for the floating bar. */
+const AGE_CAUTION_SHORT = "Old or large doesn’t mean unneeded. Check before removing.";
 
 const gb = (bytes: number) => bytes / 1e9;
 
@@ -114,7 +117,7 @@ function DuplicatesNote() {
       <div className="files-matched-body">
         <p>Files match when they have the same size, the same first 64 KB, and then an identical whole-file SHA-256 content hash.</p>
         <p>Files linked to the same data (hard links) count once. Symbolic links are skipped.</p>
-        <p>Kleari keeps the oldest copy by default, and you must keep at least one. Removal goes to quarantine, so you can restore it.</p>
+        <p>Kleari keeps the oldest copy by default, and you must keep at least one. When you remove, you choose quarantine (restorable) or permanent delete.</p>
       </div>
     </details>
   );
@@ -232,7 +235,7 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
       <PageHeader
         title="Files"
         headingId={headingIdFor("files")}
-        subtitle="Find your own files worth a look. Nothing moves until you approve it, and then only into quarantine."
+        subtitle="Find your own files worth a look. Nothing is removed until you approve it, and you choose how."
       />
       <div className="files-body">
         <Segmented
@@ -393,24 +396,31 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
                           {item.location} · {tool === "largeOld" && group.kind === "old" ? `opened ${age(item.openedMs ?? item.modifiedMs, nowMs)}` : `changed ${age(item.modifiedMs, nowMs)}`}
                         </span>
                       </span>
+                      {/* Fixed columns: a missing badge, button or pill keeps its place. */}
                       <span className="files-trail">
-                      {(tool === "largeOld" || tool === "downloads") && !item.folder && fileBadge(item.name) !== null && (
-                        <Pill status="muted">{fileBadge(item.name)}</Pill>
+                      {(tool === "largeOld" || tool === "downloads") && (
+                        <span className="files-badge">
+                          {!item.folder && fileBadge(item.name) !== null && <Pill status="muted">{fileBadge(item.name)}</Pill>}
+                        </span>
                       )}
                       <span className="v2-num files-size">{size(item)}</span>
-                      {group.kind === "similar" && !kept && (
-                        <Button
-                          variant="soft"
-                          size="sm"
-                          aria-label={`Keep ${item.name} instead`}
-                          onClick={(event) => {
-                            // This button goes away once chosen: leave focus on its row.
-                            event.currentTarget.closest("li")?.querySelector<HTMLButtonElement>("[data-reveal]")?.focus();
-                            keepInstead(group, item);
-                          }}
-                        >
-                          Keep this one instead
-                        </Button>
+                      {group.kind === "similar" && (
+                        <span className="files-keep">
+                          {!kept && (
+                            <Button
+                              variant="soft"
+                              size="sm"
+                              aria-label={`Keep ${item.name} instead`}
+                              onClick={(event) => {
+                                // This button goes away once chosen: leave focus on its row.
+                                event.currentTarget.closest("li")?.querySelector<HTMLButtonElement>("[data-reveal]")?.focus();
+                                keepInstead(group, item);
+                              }}
+                            >
+                              Keep this one instead
+                            </Button>
+                          )}
+                        </span>
                       )}
                       {(tool === "largeOld" || tool === "duplicates" || tool === "similar") && (
                         <Button variant="soft" size="sm" data-reveal aria-label={`Show ${item.name} in Finder`} onClick={() => reveal(item)}>
@@ -437,8 +447,8 @@ export function FilesScreen({ files, explorer }: { files: Files; explorer: Explo
         <FloatingBar>
           <div className="v2-float-text">
             <span role="status" className="v2-float-title">{picked.length > 0 ? `${picked.length} chosen · ${tool === "duplicates" ? "up to " : ""}${formatGb(gb(sum(picked, (item) => item.bytes)))}` : "Nothing chosen"}</span>
-            {tool === "largeOld" && <span className="v2-float-sub">{AGE_CAUTION}</span>}
-            <span className="v2-float-sub">You'll see exactly what will go before anything moves, and it goes to quarantine, so you can put it back.</span>
+            {tool === "largeOld" && <span className="v2-float-sub">{AGE_CAUTION_SHORT}</span>}
+            <span className="v2-float-sub">You'll see exactly what will go, then choose quarantine (restorable) or permanent delete.</span>
           </div>
           <div className="v2-float-actions">
             {keeps(groups[0]) && <Button variant="secondary" onClick={chooseAllButKept}>Choose all but one of each</Button>}

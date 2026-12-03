@@ -12,6 +12,7 @@ import type {
 } from "../../contracts/systemPage";
 import type { MetricsErrorKind } from "../../lib/systemMetricsIpc";
 import { batteryStatusText, errorText, formatBytes, formatDuration, formatQuantity } from "../overview/format";
+import { plural } from "../../v2/ui/format";
 import type {
   ChartTab,
   ChartView,
@@ -496,7 +497,7 @@ export function buildStartup(state: Loadable<StartupItems>): StartupView {
     state: "ready",
     rows,
     summary: `${rows.length} background ${rows.length === 1 ? "item" : "items"} found.${notes.length ? ` ${notes.join(" ")}` : ""}`,
-    counts: `${rows.length} items · ${agents} agents · ${rows.length - agents} daemons`,
+    counts: `${plural(rows.length, "item")} · ${plural(agents, "agent")} · ${plural(rows.length - agents, "daemon")}`,
   };
 }
 

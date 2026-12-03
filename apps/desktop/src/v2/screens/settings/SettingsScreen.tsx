@@ -69,7 +69,7 @@ export const sections: readonly { id: Section; label: string; blurb: string; ton
   { id: "general", label: "General", blurb: "Startup, appearance and the default scan", tone: "gray", icon: "gear" },
   { id: "scanning", label: "Scanning", blurb: "What Kleari leaves out of its findings", tone: "blue", icon: "search" },
   { id: "access", label: "Folders and access", blurb: "Folders Kleari may read", tone: "teal", icon: "folder" },
-  { id: "permissions", label: "Permissions and privacy", blurb: "What macOS lets Kleari use, and where to change it", tone: "violet", icon: "lock" },
+  { id: "permissions", label: "Permissions", blurb: "What macOS lets Kleari use, and where to change it", tone: "violet", icon: "lock" },
   { id: "quarantine", label: "Quarantine", blurb: "Where moved items wait until you decide", tone: "orange", icon: "quarantine" },
   { id: "notifications", label: "Notifications", blurb: "When Kleari lets you know", tone: "red", icon: "bell" },
   { id: "privacy", label: "Privacy and safety", blurb: "What stays on this Mac, the activity log and built-in rules", tone: "green", icon: "shield" },
@@ -78,7 +78,7 @@ export const sections: readonly { id: Section; label: string; blurb: string; ton
 
 /** Settings › Notifications › Alerts: one switch per group (src-tauri/src/issues.rs). */
 const alertGroups: readonly { key: Extract<NotificationKey, "notifyStorage" | "notifyPerformance" | "notifyBattery" | "notifyLoginItems" | "notifyReminders">; label: string; sub: string }[] = [
-  { key: "notifyStorage", label: "Storage", sub: "Startup disk under 15% free or almost full (under 5%), a connected drive almost full, a large Trash" },
+  { key: "notifyStorage", label: "Storage", sub: "Startup disk below your Storage Watch sizes, a connected drive under 10% free, 5 GB or more in the Trash" },
   { key: "notifyPerformance", label: "Performance", sub: "Memory pressure that stays high or turns critical, the processor busy for 15 minutes" },
   { key: "notifyBattery", label: "Battery", sub: "Low (20%) and critical (10%), fully charged, fast drain, hot, service recommended, near its cycle limit, a Bluetooth device’s low battery" },
   { key: "notifyLoginItems", label: "Login items", sub: "A new app or agent set to start at login, or many of them" },

@@ -479,6 +479,8 @@ pub struct Facts<'a> {
     /// For app leftovers: the app was removed with Kleari just now, so they are certainly
     /// its data rather than matched by name alone.
     pub owner_removed: bool,
+    /// For the Android SDK: Android Studio is certainly not installed (false when unknown).
+    pub android_studio_absent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -780,6 +782,20 @@ fn assess_catalog(id: &str, facts: &Facts<'_>) -> Assessment {
             Eligibility::InspectOnly,
             WhyNot::ManageInXcode,
             vec![warn(E::SimulatorData)],
+        ),
+        // Without Android Studio the SDK is yours to remove, after checking: command-line
+        // tools may still use it. `project_active` is whether anything inside is open.
+        "androidSdk" if facts.android_studio_absent && facts.project_active => blocked(
+            Risk::Medium,
+            Certainty::High,
+            Eligibility::NotNow,
+            WhyNot::OpenInApp,
+            vec![ok(E::Toolchain), warn(E::OpenInApp)],
+        ),
+        "androidSdk" if facts.android_studio_absent => eligible(
+            Risk::Medium,
+            Certainty::Medium,
+            vec![ok(E::Toolchain), warn(E::ReinstallNeeded)],
         ),
         // Emulator user data, and an SDK reinstalled through Android Studio's SDK Manager.
         "androidAvd" => blocked(

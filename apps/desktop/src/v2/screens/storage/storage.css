@@ -460,6 +460,11 @@
   font-weight: 600;
 }
 
+/* The explanation wraps rather than being cut off. */
+.st-managed-row .v2-row-sub {
+  white-space: normal;
+}
+
 /* Full Disk Access dialog */
 
 .st-an {
@@ -733,6 +738,8 @@ button.st-browse-name {
   position: relative;
   width: 100%;
   aspect-ratio: 100 / 60;
+  /* The whole map stays in view; a wide card would otherwise make it taller than the window. */
+  max-height: 55vh;
   margin: 0;
   padding: 0;
   list-style: none;

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Glyph, StatusMark } from "../../ui/icons";
 import { Button, FloatingBar, IconTile, LinkButton, Modal, PageHeader, Pill, Switch, Toast, useToast } from "../../ui/components";
-import { formatGb, sum } from "../../ui/format";
+import { formatGb, plural, sum } from "../../ui/format";
 import { applyFilter, FilterBar, useListFilter, type ListFilterSpec } from "../../ui/ListFilter";
 import { headingIdFor, hrefFor } from "../../shell/routes";
 import { CONFIDENCE_LEGEND, confidenceLabel } from "../../../features/cleanup/confidence";
@@ -208,7 +208,7 @@ export function ReviewScreen({ findings, subtitle, selection, onSelectionChange,
           ) : (
             <div className="rev-empty">
               <strong>No items match these filters</strong>
-              <span>The review has {findings.length} items. Clear the search or pick another category.</span>
+              <span>The review has {plural(findings.length, "item")}. Clear the search or pick another category.</span>
             </div>
           ))}
       </div>

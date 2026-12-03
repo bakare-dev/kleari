@@ -77,6 +77,9 @@ pub struct StoredFacts {
     pub larger_than: u64,
     /// For app leftovers: their app was removed with Kleari.
     pub owner_removed: bool,
+    /// For the Android SDK: Android Studio wasn't installed when it was prepared. Looked for
+    /// again before it is previewed or moved.
+    pub android_studio_absent: bool,
 }
 
 const XCODE_BUNDLE: &str = "com.apple.dt.Xcode";
@@ -119,6 +122,7 @@ pub fn assess_now(
             larger_than: stored.larger_than,
             same_volume,
             owner_removed: stored.owner_removed,
+            android_studio_absent: stored.android_studio_absent,
         },
     )
 }

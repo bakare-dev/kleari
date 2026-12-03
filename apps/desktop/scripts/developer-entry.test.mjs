@@ -1,6 +1,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reviewIdsFor } from "../src/features/developer/entryRules.ts";
+import { androidSdkWhenOffered, resolveRules, reviewIdsFor } from "../src/features/developer/entryRules.ts";
+
+const sdk = { risk: "info", inspectOnly: true, after: "Size only.", whenOffered: androidSdkWhenOffered };
+
+test("the Android SDK stays information only unless the backend offers it", () => {
+  const rules = resolveRules(sdk, null);
+  assert.deepEqual(rules, { risk: "info", inspectOnly: true, after: "Size only." });
+  assert.deepEqual(reviewIdsFor(rules.inspectOnly, null), []);
+});
+
+test("an offered Android SDK is check first, never low risk, and says what removing it means", () => {
+  const rules = resolveRules(sdk, "abc");
+  assert.equal(rules.risk, "check");
+  assert.equal(rules.inspectOnly, false);
+  assert.equal(rules.after, "Android Studio isn't installed, but other tools such as Flutter, React Native, Gradle or IntelliJ IDEA may still use this SDK; removing it means downloading it again.");
+  assert.deepEqual(reviewIdsFor(rules.inspectOnly, "abc"), ["abc"]);
+});
+
+test("a fixed information-only row stays so even with a review item", () => {
+  const rules = resolveRules({ risk: "info", inspectOnly: true, after: "Size only." }, "abc");
+  assert.deepEqual(reviewIdsFor(rules.inspectOnly, "abc"), []);
+});
 
 test("an information-only row never sends anything to the preview", () => {
   assert.deepEqual(reviewIdsFor(true, "abc"), []);

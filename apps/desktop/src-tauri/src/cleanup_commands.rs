@@ -501,7 +501,8 @@ pub async fn prepare_developer_items_removal(
             now_ms: unix_time_ms(),
             excluded: &excluded,
         };
-        prepare_removal(&app, intake.developer_items(items))
+        let app_folders = crate::apps::app_folders(Some(&home));
+        prepare_removal(&app, intake.developer_items(items, &app_folders))
     })
     .await
     .map_err(blocking_failed)?
@@ -610,7 +611,9 @@ fn with_checks<T>(
     let keep = |item: &crate::cleanup::Candidate| {
         crate::cleanup::kept_by_preferences(item, &preferences, &excluded, now_ms)
     };
+    let app_folders = crate::apps::app_folders(Some(&home));
     let checks = Checks {
+        app_folders: &app_folders,
         home: &home,
         temp: temp.as_deref(),
         running: &running,

@@ -352,6 +352,88 @@ pub fn bundle_in_bounds(path: &Path, folders: &[PathBuf]) -> bool {
         })
 }
 
+/// Whether an app whose bundle ID starts with `id_prefix`, or that is named `name` but can't
+/// be identified, is in `folders` or their subfolders (as deep as the Apps scan looks).
+/// `None` when that can't be ruled out: a folder or an app couldn't be read. A folder that
+/// doesn't exist holds no apps. Read-only, through handles, never following symlinks.
+pub(crate) fn has_app(folders: &[PathBuf], id_prefix: &str, name: &str) -> Option<bool> {
+    if folders.is_empty() {
+        return None;
+    }
+    for folder in folders {
+        match std::fs::symlink_metadata(folder) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+            Ok(_) => {}
+        }
+        let (dir, dev) = open_absolute(folder)?;
+        if folder_has_app(dir, dev, 0, id_prefix, name)? {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
+fn folder_has_app(
+    mut dir: DirHandle,
+    dev: u64,
+    depth: usize,
+    id_prefix: &str,
+    name: &str,
+) -> Option<bool> {
+    let mut entries = 0_usize;
+    while let Some(next) = dir.next_name() {
+        let entry = next.ok()?;
+        entries += 1;
+        if entries > MAX_ENTRIES_PER_FOLDER {
+            return None;
+        }
+        let text = entry.to_string_lossy().to_lowercase();
+        let stat = dir.stat_child(&entry).ok()?;
+        let app = text.strip_suffix(".app");
+        let named = app.is_some_and(|stem| stem.starts_with(&name.to_lowercase()));
+        // A link isn't followed, so one with the app's name is taken at its word.
+        if named && !stat.is_dir() {
+            return Some(true);
+        }
+        if !stat.is_dir() {
+            continue;
+        }
+        if stat.dev != dev {
+            return None;
+        }
+        if app.is_none() && (depth >= MAX_APP_DEPTH || text.starts_with('.') || bundle_like(&text))
+        {
+            continue;
+        }
+        let (child, opened) = dir.open_child(&entry).ok()?;
+        if opened.dev != dev || opened.ino != stat.ino {
+            return None;
+        }
+        let contents = match child.stat_child(c"Contents") {
+            Ok(_) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(_) => return None,
+        };
+        if app.is_some() {
+            // An iOS app on a Mac has no `Contents`; only its name can say what it is.
+            let id = if contents {
+                read_info(&dir, &entry, dev)?.bundle_id
+            } else {
+                None
+            };
+            match id {
+                Some(id) if id.to_lowercase().starts_with(id_prefix) => return Some(true),
+                None if named => return Some(true),
+                _ => {}
+            }
+        } else if !contents && folder_has_app(child, dev, depth + 1, id_prefix, name)? {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
 /// Runs the read-only scan of the apps in `folders` (`app_folders`), macOS's own apps in
 /// `system` (`system_app_folders`), and the home folder. A leftover anything in `open` is
 /// inside isn't offered; without a reading (`None`) they are listed, and preparing them

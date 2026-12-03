@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Glyph, type IconName } from "../../ui/icons";
 import { Button, IconTile, Pill, type Tone } from "../../ui/components";
 import { KMark, Wordmark } from "../../shell/brand";
@@ -6,6 +6,7 @@ import { destinationHash, type MenuBarDestination } from "../../../lib/menubarIp
 import { arrangeCards, cardIds, type CardId } from "../../../features/menubar/popoverLayout";
 import type { QuickAction } from "../../../features/menubar/quickActions";
 import type { OverallStatus } from "../../../features/menubar/popoverStatus";
+import { activityEmptyNote, popoverTabs, tabAccessibleName, tabForKey, warningCount, type PopoverTabId } from "../../../features/menubar/popoverTabs";
 import "./popover.css";
 
 export interface PopoverGauge {
@@ -147,6 +148,75 @@ function usePopoverFit(onFit: ((height: number) => void) | undefined) {
 }
 
 /**
+ * The chosen tab. The window stays loaded between clicks and closes when it loses focus, so
+ * going back to Overview then means every opening starts there, already at its height.
+ */
+function usePopoverTab() {
+  const [tab, setTab] = useState<PopoverTabId>("overview");
+  useEffect(() => {
+    const reset = () => {
+      setTab("overview");
+      // A focus ring left on another tab would contradict the selection at the next opening.
+      if (document.activeElement instanceof HTMLElement && document.activeElement.getAttribute("role") === "tab") {
+        document.activeElement.blur();
+      }
+    };
+    window.addEventListener("blur", reset);
+    return () => window.removeEventListener("blur", reset);
+  }, []);
+  return [tab, setTab] as const;
+}
+
+/** The tab row. Arrow keys, Home and End move between tabs and select them. */
+function PopoverTabs({ selected, warnings, onSelect }: { selected: PopoverTabId; warnings: number; onSelect: (tab: PopoverTabId) => void }) {
+  const buttons = useRef<Partial<Record<PopoverTabId, HTMLButtonElement | null>>>({});
+  const onKeyDown = (event: KeyboardEvent) => {
+    const next = tabForKey(selected, event.key);
+    if (next) {
+      event.preventDefault();
+      onSelect(next);
+      buttons.current[next]?.focus();
+    }
+  };
+  return (
+    <div className="pop-tabs" role="tablist" aria-label="Popover sections">
+      {popoverTabs.map(({ id, label }) => {
+        const badge = id === "activity" ? warnings : 0;
+        return (
+          <button
+            key={id}
+            ref={(node) => {
+              buttons.current[id] = node;
+            }}
+            type="button"
+            role="tab"
+            id={`pop-tab-${id}`}
+            className="pop-tab"
+            aria-selected={selected === id}
+            aria-controls={`pop-panel-${id}`}
+            aria-label={tabAccessibleName(label, badge)}
+            tabIndex={selected === id ? 0 : -1}
+            onClick={() => onSelect(id)}
+            onKeyDown={onKeyDown}
+          >
+            {label}
+            {badge > 0 && <span className="pop-tab-badge" aria-hidden="true">{badge}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function PopoverPanel({ id, selected, focusable = false, children }: { id: PopoverTabId; selected: PopoverTabId; focusable?: boolean; children: ReactNode }) {
+  return (
+    <div role="tabpanel" id={`pop-panel-${id}`} className="pop-panel" aria-labelledby={`pop-tab-${id}`} tabIndex={focusable ? 0 : undefined} hidden={selected !== id}>
+      {children}
+    </div>
+  );
+}
+
+/**
  * The menu-bar popover from the v2 design, shown below Kleari's menu-bar icon. It reads
  * and links: links open the matching screen in the main window. The only thing that starts
  * a scan is the Quick Scan button, and only when it is clicked.
@@ -162,6 +232,14 @@ export function MenuBarPopover({ status, gauges, network, hogs, insights, startu
     },
   });
   const fit = usePopoverFit(onFit);
+  const [tab, setTab] = usePopoverTab();
+  // A newly chosen tab starts at its top.
+  useLayoutEffect(() => {
+    if (fit.body.current) {
+      fit.body.current.scrollTop = 0;
+    }
+  }, [tab, fit.body]);
+  const activityEmpty = activityEmptyNote(compact, insights.length);
   const rows = hogs[hogTab];
   const arranged = arrangeCards(gauges, cards);
   return (
@@ -175,8 +253,10 @@ export function MenuBarPopover({ status, gauges, network, hogs, insights, startu
         <Pill status={statusPill[status.kind]} className="pop-status"><span role="status" aria-label={`Overall status: ${status.label}`}>{status.label}</span></Pill>
         <button type="button" className="pop-icon-btn" aria-label="Settings" onClick={() => onGo("settings")}><Glyph name="sliders" size={15} /></button>
       </div>
+      <PopoverTabs selected={tab} warnings={warningCount(insights)} onSelect={setTab} />
       <div ref={fit.body} className="pop-body">
         <div ref={fit.cards} className="pop-cards">
+        <PopoverPanel id="overview" selected={tab}>
         <section className="pop-section" aria-label="System overview">
           <div className="pop-gauges">
             {arranged.map(({ card: gauge, span }) => (
@@ -207,6 +287,9 @@ export function MenuBarPopover({ status, gauges, network, hogs, insights, startu
             </span>
           )}
         </a>
+        </PopoverPanel>
+        <PopoverPanel id="activity" selected={tab} focusable={activityEmpty !== null}>
+        {activityEmpty && <p className="pop-tile v2-row-sub v2-wrap pop-empty">{activityEmpty}</p>}
         {!compact && (
         <section className="pop-tile pop-hogs" aria-labelledby="pop-hogs-title">
           <div className="pop-hogs-head">
@@ -256,6 +339,8 @@ export function MenuBarPopover({ status, gauges, network, hogs, insights, startu
             )}
           </section>
         )}
+        </PopoverPanel>
+        <PopoverPanel id="actions" selected={tab}>
         <section className="pop-tile pop-scan" aria-labelledby="pop-maintenance-title">
           <h3 id="pop-maintenance-title" className="pop-section-title">Maintenance</h3>
           {!compact && (<>
@@ -290,6 +375,7 @@ export function MenuBarPopover({ status, gauges, network, hogs, insights, startu
             })}
           </div>
         </section>
+        </PopoverPanel>
         </div>
       </div>
       {failed && (

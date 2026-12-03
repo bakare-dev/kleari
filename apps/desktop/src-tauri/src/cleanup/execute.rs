@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use super::policy::{self, Eligibility};
 use super::{assess_now, current_state, new_id, Bound, Candidate, CleanupState, Preview};
+use crate::developer::android;
 use crate::history::History;
 use crate::persistence::{BatchRecord, Event, EventKind, ItemRecord, ItemState, Unavailable};
 use crate::quarantine::Failure;
@@ -35,6 +36,9 @@ pub struct Checks<'a> {
     pub keep: &'a dyn Fn(&Candidate) -> bool,
     /// Folders excluded now: an item in or containing one is refused before it is measured.
     pub excluded: &'a [PathBuf],
+    /// Where Android Studio is looked for before the Android SDK moves
+    /// (`apps::app_folders`); empty counts it as installed.
+    pub app_folders: &'a [PathBuf],
 }
 
 impl Checks<'_> {
@@ -101,11 +105,15 @@ impl Checks<'_> {
     fn eligible_now(&self, item: &Candidate) -> bool {
         let same_volume = self.store_dev.is_some_and(|dev| dev == item.identity.dev);
         let file_name = super::display_name_of(&item.path);
+        let mut facts = item.facts;
+        if item.kind == policy::Kind::Catalog(android::SDK_ID) {
+            facts.android_studio_absent = android::studio_absent(Some(self.home), self.app_folders);
+        }
         item.eligible()
             && assess_now(
                 &item.kind,
                 &file_name,
-                item.facts,
+                facts,
                 self.running,
                 item.project_in_use(self.open),
                 same_volume,

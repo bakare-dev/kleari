@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::policy::{self, Kind};
 use super::{assess_now, location_of, new_id, Candidate, Source, StoredFacts};
-use crate::developer::{open_absolute, ReviewItem, ReviewKind};
+use crate::developer::{android, open_absolute, ReviewItem, ReviewKind};
 use crate::quarantine::Identity;
 use crate::storage::analysis::LargeFile;
 use crate::system_monitor::open_paths::OpenPaths;
@@ -302,13 +302,33 @@ impl Intake<'_> {
         }
     }
 
-    pub fn developer_items(&self, items: Vec<ReviewItem>) -> Vec<Candidate> {
+    /// Caches and build folders from the Developer page. Android Studio is looked for in
+    /// `app_folders` (`apps::app_folders`) for the Android SDK.
+    pub fn developer_items(
+        &self,
+        items: Vec<ReviewItem>,
+        app_folders: &[PathBuf],
+    ) -> Vec<Candidate> {
         items
             .into_iter()
             // Excluded since the Developer scan: dropped unread.
             .filter(|item| !crate::preferences::touches_excluded(&item.path, self.excluded))
             .map(|item| {
                 let (kind, facts, name, project) = match item.kind {
+                    // The SDK is its own "project": not moved while anything in it is open
+                    // (adb, an emulator, Gradle).
+                    ReviewKind::Cache(id) if id == android::SDK_ID => (
+                        Kind::Catalog(id),
+                        StoredFacts {
+                            android_studio_absent: android::studio_absent(
+                                Some(self.home),
+                                app_folders,
+                            ),
+                            ..StoredFacts::default()
+                        },
+                        super::display_name_of(&item.path),
+                        Some(item.path.clone()),
+                    ),
                     ReviewKind::Cache(id) => (
                         Kind::Catalog(id),
                         StoredFacts::default(),

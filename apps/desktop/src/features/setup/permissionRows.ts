@@ -5,7 +5,8 @@ import type { MouseAccess } from "../../contracts/mouse.ts";
 import type { SettingsPane } from "../../lib/systemPageIpc.ts";
 
 export type PermissionId = "fullDiskAccess" | "accessibility" | "notifications" | "loginItems";
-export type PermissionState = "granted" | "notGranted" | "notAsked" | "unavailable";
+/** `needsApproval`: switched on in Kleari, waiting for your OK in System Settings. */
+export type PermissionState = "granted" | "notGranted" | "needsApproval" | "notAsked" | "unavailable";
 
 /** What the row's button does: open a System Settings pane, or ask macOS (notifications only). */
 export type PermissionAction = { kind: "openPane"; pane: SettingsPane } | { kind: "request" };
@@ -49,7 +50,7 @@ function notificationState(access: NotificationAccess): PermissionState {
 
 function loginState(item: LoginItem): PermissionState {
   if (item === "enabled") return "granted";
-  if (item === "requiresApproval") return "notGranted";
+  if (item === "requiresApproval") return "needsApproval";
   return item === "disabled" ? "notAsked" : "unavailable";
 }
 
@@ -89,7 +90,7 @@ export function permissionRows(states: PermissionStates): PermissionRow[] {
       why: "Starts Kleari when you log in. macOS may ask you to approve it in Login Items.",
       features: "Scheduled scans and alerts when Kleari isn’t open",
       state: login,
-      action: login === "notGranted" ? open("loginItems") : null,
+      action: login === "needsApproval" ? open("loginItems") : null,
     },
   ];
 }

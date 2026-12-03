@@ -13,6 +13,11 @@
   flex-shrink: 0;
 }
 
+/* The Location select keeps its own width; the column would otherwise stretch it. */
+.files-body > .v2-select {
+  align-self: flex-start;
+}
+
 .files-results {
   display: flex;
   min-height: 0;
@@ -52,6 +57,19 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+/* A short window (the minimum is 900x520) has no room for fixed controls above the list, so
+   the whole body scrolls. */
+@media (max-height: 640px) {
+  .files-body {
+    overflow-y: auto;
+  }
+
+  .files-results {
+    flex: none;
+    overflow: visible;
+  }
 }
 
 .files-empty {
@@ -115,13 +133,31 @@
   font-size: 12px;
 }
 
+/* The trailing columns have fixed widths, so sizes and buttons line up between rows. */
+.files-badge,
+.files-keep,
+.files-pill {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+}
+
+.files-badge {
+  width: 76px;
+}
+
 .files-size {
+  width: 72px;
+  flex-shrink: 0;
   text-align: right;
 }
 
+.files-keep {
+  width: 146px;
+}
+
 .files-pill {
-  display: flex;
-  justify-content: flex-end;
+  width: 76px;
 }
 
 @media (max-width: 640px) {
@@ -175,7 +211,13 @@
   gap: 10px;
 }
 
-.files-trail .files-size {
-  min-width: 72px;
-  text-align: right;
+/* A narrow window can't fit a similar image's name beside all four columns. */
+@media (max-width: 960px) {
+  .files-rows li:has(.files-keep) {
+    grid-template-columns: 16px 28px minmax(0, 1fr);
+  }
+
+  .files-rows li:has(.files-keep) .files-trail {
+    grid-column: 3;
+  }
 }

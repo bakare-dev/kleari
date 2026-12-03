@@ -45,7 +45,7 @@ export function SetupWelcome({ settings }: { settings: Settings }) {
         <div className="v2-dialog-head">
           <KMark size={44} />
           <div className="v2-row-text">
-            <h2 id="setup-title" className="v2-dialog-title">Welcome to Kleari</h2>
+            <h2 id="setup-title" className="v2-dialog-title" tabIndex={-1} data-autofocus>Welcome to Kleari</h2>
             <span className="v2-card-note">Here is what Kleari can use and what each is for. Everything is optional: nothing is requested unless you press its button, and you can skip all of it. You can change any of this later in Settings.</span>
           </div>
         </div>

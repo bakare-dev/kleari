@@ -15,6 +15,7 @@ const tiles: Record<PermissionId, { tone: Tone; icon: "lock" | "power" | "dashbo
 const stateLabel: Record<PermissionState, { text: string; status: "ok" | "muted" | "warn" }> = {
   granted: { text: "Granted", status: "ok" },
   notGranted: { text: "Not granted", status: "warn" },
+  needsApproval: { text: "Needs approval", status: "warn" },
   notAsked: { text: "Not asked", status: "muted" },
   unavailable: { text: "Unavailable", status: "muted" },
 };
@@ -31,7 +32,7 @@ interface PermissionRowsProps {
 /**
  * One row per macOS permission: what it is for, which features need it, its state and the way
  * to change it. Nothing is requested until a button is pressed. Shared by the first-launch
- * guide and Settings › Permissions and privacy.
+ * guide and Settings › Permissions.
  */
 export function PermissionRows({ states, onRequested, onOpenAtLogin, onNote }: PermissionRowsProps) {
   const [failed, setFailed] = useState<PermissionId | null>(null);
