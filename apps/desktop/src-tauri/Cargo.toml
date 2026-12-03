@@ -53,7 +53,7 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "libc", "CGBitmapContext", "CGColorSpace", "CGContext", "CGDirectDisplay", "CGDisplayConfiguration", "CGError", "CGEvent", "CGEventSource", "CGEventTypes", "CGImage", "CGRemoteOperation"] }
 # NSDistributedNotificationCenter, NSNotification, NSOperation and block2: a second launch asks
 # the running Kleari to show its window (instance.rs).
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSBundle", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSFileManager", "NSNotification", "NSOperation", "NSProcessInfo", "NSString", "NSURL", "NSValue"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSBundle", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSFileManager", "NSNotification", "NSOperation", "NSProcessInfo", "NSString", "NSURL", "NSUserDefaults", "NSValue"] }
 # Notifications (Settings › Notifications) and the completion blocks their API takes. Both
 # are already in the tree via Tauri.
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }

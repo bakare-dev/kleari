@@ -469,8 +469,16 @@ pub async fn uninstall_kleari(
         }
         let mut locations = crate::uninstall::data_locations(&home, &identifier);
         // The app itself goes last, after its data.
-        locations.push(bundle);
+        locations.push(bundle.clone());
         let mut done = crate::uninstall::move_to_trash(&locations, Some(&home));
+        // Only once the app has moved: an app that stays keeps its icon.
+        if matches!(bundle.try_exists(), Ok(false)) {
+            done.dock_icon =
+                crate::uninstall::remove_dock_icon(&[&identifier, crate::identity::OLD_IDENTIFIER]);
+            if done.dock_icon == crate::uninstall::DockIcon::Kept {
+                crate::log::note("uninstall", "Dock icon could not be removed");
+            }
+        }
         // The log folder was among what moved; this line goes to its copy in the Trash.
         crate::log::note_number("uninstall", "moved to Trash", done.moved.len() as i64);
         crate::log::note_number("uninstall", "could not move", done.failed.len() as i64);

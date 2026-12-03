@@ -304,7 +304,11 @@ export interface Uninstalled {
   loginItemKept: string | null;
   /** macOS forgot the permissions it gave Kleari; false: the page gives the command. */
   permissionsReset: boolean;
+  /** An icon kept in the Dock: none, removed (the Dock restarted), or still there. */
+  dockIcon: (typeof dockIcons)[number];
 }
+
+const dockIcons = ["absent", "removed", "kept"] as const;
 
 export function parseUninstalled(payload: unknown): Uninstalled {
   const fields = record(payload, "$");
@@ -313,6 +317,7 @@ export function parseUninstalled(payload: unknown): Uninstalled {
     failed: parsePaths(fields.failed, "failed"),
     loginItemKept: fields.loginItemKept === null ? null : text(fields.loginItemKept, "loginItemKept"),
     permissionsReset: boolean(fields.permissionsReset, "permissionsReset"),
+    dockIcon: oneOf(dockIcons, fields.dockIcon, "dockIcon"),
   };
 }
 

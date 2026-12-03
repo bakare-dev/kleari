@@ -52,6 +52,97 @@ pub struct Uninstalled {
     /// macOS forgot the permissions it gave Kleari (`tccutil reset All`). False: the page
     /// gives the command to run.
     pub permissions_reset: bool,
+    /// What happened to an icon of Kleari's kept in the Dock.
+    pub dock_icon: DockIcon,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DockIcon {
+    /// The Dock listed none, or the app didn't move so its icon stays.
+    Absent,
+    /// Removed, and the Dock restarted to show it.
+    Removed,
+    /// The Dock's settings couldn't be changed or it couldn't be restarted: drag it off.
+    Kept,
+}
+
+/// The Dock's lists an app's own icon can be in: pinned, and recently used.
+#[cfg(target_os = "macos")]
+const DOCK_LISTS: [&str; 2] = ["persistent-apps", "recent-apps"];
+
+/// Removes from the Dock the icons of the apps with these bundle identifiers, and nothing
+/// else, then restarts the Dock if anything changed: macOS has no way for an app to unpin
+/// itself, so this edits the Dock's own settings.
+#[cfg(target_os = "macos")]
+pub fn remove_dock_icon(identifiers: &[&str]) -> DockIcon {
+    use objc2::AnyThread;
+    use objc2_foundation::{NSString, NSUserDefaults};
+
+    let domain = NSString::from_str("com.apple.dock");
+    let Some(dock) = NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), Some(&domain))
+    else {
+        return DockIcon::Kept;
+    };
+    let mut changed = false;
+    for list in DOCK_LISTS {
+        let key = NSString::from_str(list);
+        let Some(entries) = dock.arrayForKey(&key) else {
+            continue;
+        };
+        if let Some(rest) = without_apps(&entries, identifiers) {
+            // SAFETY: an array of the same property-list entries the Dock stored.
+            unsafe { dock.setObject_forKey(Some(&rest), &key) };
+            changed = true;
+        }
+    }
+    if !changed {
+        return DockIcon::Absent;
+    }
+    let restarted = dock.synchronize()
+        && std::process::Command::new("/usr/bin/killall")
+            .arg("Dock")
+            .env_clear()
+            .status()
+            .is_ok_and(|status| status.success());
+    if restarted {
+        DockIcon::Removed
+    } else {
+        DockIcon::Kept
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn remove_dock_icon(_identifiers: &[&str]) -> DockIcon {
+    DockIcon::Absent
+}
+
+/// The Dock entries other than those of `identifiers`; `None` if none of them is theirs. An
+/// entry that isn't shaped as expected is somebody else's and stays.
+#[cfg(target_os = "macos")]
+fn without_apps(
+    entries: &objc2_foundation::NSArray<objc2::runtime::AnyObject>,
+    identifiers: &[&str],
+) -> Option<objc2::rc::Retained<objc2_foundation::NSArray<objc2::runtime::AnyObject>>> {
+    use objc2_foundation::{ns_string, NSArray, NSDictionary, NSString};
+
+    let all: Vec<_> = entries.iter().collect();
+    let rest: Vec<_> = all
+        .iter()
+        .filter(|entry| {
+            let identifier = entry
+                .downcast_ref::<NSDictionary>()
+                .and_then(|entry| entry.objectForKey(ns_string!("tile-data")))
+                .and_then(|tile| {
+                    tile.downcast_ref::<NSDictionary>()?
+                        .objectForKey(ns_string!("bundle-identifier"))
+                })
+                .and_then(|id| id.downcast_ref::<NSString>().map(NSString::to_string));
+            !identifier.is_some_and(|id| identifiers.contains(&id.as_str()))
+        })
+        .cloned()
+        .collect();
+    (rest.len() < all.len()).then(|| NSArray::from_retained_slice(&rest))
 }
 
 /// Moves each existing location to the Trash. Only locations that don't exist are skipped;
@@ -63,6 +154,7 @@ pub fn move_to_trash(locations: &[PathBuf], home: Option<&Path>) -> Uninstalled 
         failed: Vec::new(),
         login_item_kept: None,
         permissions_reset: false,
+        dock_icon: DockIcon::Absent,
     };
     for location in locations {
         match std::fs::symlink_metadata(location) {
@@ -141,6 +233,42 @@ mod tests {
             app_bundle(Path::new("/Applications/Kleari.app/Resources/x/kleari")),
             None
         );
+    }
+
+    /// Dock entries built in memory; the real Dock's settings are never read or written here.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_klearis_dock_entries_are_taken_out() {
+        use objc2::rc::Retained;
+        use objc2::runtime::AnyObject;
+        use objc2_foundation::{ns_string, NSArray, NSDictionary, NSString};
+
+        fn object<T: objc2::Message>(value: &T) -> Retained<AnyObject> {
+            // SAFETY: every Objective-C object is an `AnyObject`.
+            unsafe { Retained::cast_unchecked(objc2::Message::retain(value)) }
+        }
+        let entry = |id: &str| {
+            let id = object(&*NSString::from_str(id));
+            let tile = NSDictionary::from_slices(&[ns_string!("bundle-identifier")], &[&*id]);
+            let tile = object(&*tile);
+            object(&*NSDictionary::from_slices(
+                &[ns_string!("tile-data")],
+                &[&*tile],
+            ))
+        };
+        let ours = ["dev.kleari.app", "dev.bakare.kleari"];
+        let odd = object(ns_string!("not an entry"));
+        let dock = NSArray::from_retained_slice(&[
+            entry("com.apple.Safari"),
+            entry("dev.kleari.app"),
+            odd,
+            entry("dev.bakare.kleari"),
+            entry("dev.kleari.app.other"),
+        ]);
+        let rest = without_apps(&dock, &ours).expect("changed");
+        assert_eq!(rest.len(), 3);
+        // Nothing of ours left: nothing to change, so the Dock isn't restarted.
+        assert!(without_apps(&rest, &ours).is_none());
     }
 
     #[test]

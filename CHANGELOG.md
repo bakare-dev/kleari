@@ -44,6 +44,8 @@ All notable user-facing changes to Kleari are documented here. This file follows
   without changing anything if it can't.
 - **Mouse:** after macOS times out the Mouse event tap, Kleari no longer re-arms it forever;
   it stays off so your input keeps working.
+- **Uninstall:** Kleari's icon no longer stays in the Dock; if it's there, it is removed and
+  the Dock restarts for a moment.
 - **Keyboard lock and shortcut recording:** they no longer switch themselves straight back on
   when macOS turns them off; after repeated timeouts they end.
 - **Stuck input:** if the code holding your keyboard or mouse stops responding for about five

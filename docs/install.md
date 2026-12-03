@@ -131,7 +131,8 @@ Kleari stays where it is until a newer stable release comes out.
 2. Open **Settings › About** and choose **Uninstall…**. Kleari tries to turn off Open at
    login, asks macOS to forget the permissions you gave it (it runs
    `tccutil reset All dev.kleari.app`), then moves itself and its settings, history and
-   caches to the Trash, and lists what it moved. Your own files aren't touched.
+   caches to the Trash, and lists what it moved. Your own files aren't touched. If Kleari's
+   icon is in the Dock, it removes that too, and the Dock restarts for a moment.
 3. If it says macOS couldn't clear the permissions, run the command it shows in Terminal:
    `tccutil reset All dev.kleari.app`. Then choose **Quit Kleari**.
 

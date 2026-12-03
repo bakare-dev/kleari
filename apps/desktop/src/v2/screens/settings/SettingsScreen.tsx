@@ -234,7 +234,7 @@ export function UninstallDialog(props: {
     );
   }
   if (dialog.kind === "uninstalled") {
-    const { moved, failed, loginItemKept, permissionsReset } = dialog.uninstalled;
+    const { moved, failed, loginItemKept, permissionsReset, dockIcon } = dialog.uninstalled;
     const partly = failed.length > 0 || loginItemKept !== null;
     return (
       <div className="v2-dialog-body v2-dialog-centered">
@@ -248,6 +248,10 @@ export function UninstallDialog(props: {
           <p className="v2-dialog-text">
             Open at login is still on ({loginItemKept}). Remove Kleari in System Settings › General › Login Items.
           </p>
+        )}
+        {dockIcon === "removed" && <p className="v2-dialog-text">Kleari’s icon was removed from the Dock.</p>}
+        {dockIcon === "kept" && (
+          <p className="v2-dialog-text">The Dock couldn’t be updated. If Kleari’s icon is still there, drag it off the Dock.</p>
         )}
         {permissionsReset ? (
           <p className="v2-dialog-text">macOS has also forgotten the permissions you gave Kleari.</p>
@@ -271,7 +275,7 @@ export function UninstallDialog(props: {
       <IconTile tone="red" icon="trash" size={52} glow />
       <h2 id="set-dialog-title" className="v2-dialog-title">Uninstall Kleari?</h2>
       <p className="v2-dialog-text">
-        Kleari tries to turn off Open at login (and tells you if macOS keeps it on), asks macOS to forget the permissions you gave it, then moves itself, its settings, activity history and caches to the Trash, and asks you to quit. Your own files stay where they are. You can put it back from the Trash until you empty it.
+        Kleari tries to turn off Open at login (and tells you if macOS keeps it on), asks macOS to forget the permissions you gave it, then moves itself, its settings, activity history and caches to the Trash, and asks you to quit. If Kleari’s icon is in the Dock, it removes it, and the Dock restarts for a moment. Your own files stay where they are. You can put it back from the Trash until you empty it.
       </p>
       {dialog.problem && <p role="alert" className="v2-dialog-text">{dialog.problem}</p>}
       <div className="v2-dialog-actions">
