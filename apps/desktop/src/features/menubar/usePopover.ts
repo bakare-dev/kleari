@@ -78,52 +78,64 @@ function useShown(): number {
   return shown;
 }
 
+/**
+ * A reading, and whether it is an earlier opening's. The last one stays on screen while the
+ * next is read, so the popover opens complete and doesn't change size twice; the overall
+ * status is not judged from it (`overallStatus`).
+ */
+interface Reading<T> {
+  state: Loadable<T>;
+  old: boolean;
+}
+
 /** Read once each time the popover opens; the last value stays through a failed read. */
-function useReadWhenShown<T>(load: () => Promise<T>, shown: number, resetOnOpen = false): Loadable<T> {
+function useReadWhenShown<T>(load: () => Promise<T>, shown: number): Reading<T> {
   const [state, setState] = useState<Loadable<T>>({ status: "loading" });
+  const [readAt, setReadAt] = useState(0);
   useEffect(() => {
     if (shown === 0) {
       return;
     }
-    // The overall status is never judged from the last open's reading.
-    if (resetOnOpen) {
-      setState({ status: "loading" });
-    }
     let cancelled = false;
     load().then(
-      (value) => !cancelled && setState({ status: "ready", value }),
+      (value) => {
+        if (!cancelled) {
+          setState({ status: "ready", value });
+          setReadAt(shown);
+        }
+      },
       (error: unknown) => !cancelled && setState((current) => failed(current, error)),
     );
     return () => {
       cancelled = true;
     };
-  }, [load, shown, resetOnOpen]);
-  return state;
+  }, [load, shown]);
+  return { state, old: readAt !== shown };
 }
 
 /**
  * Samples `load` every `intervalMs` only while the popover is open. The poller is
  * single-flight (one timer, no overlapping reads) and is stopped when it closes.
  */
-function usePollWhileShown<T>(load: () => Promise<T>, intervalMs: number, open: boolean, resetOnOpen = false): Loadable<T> {
+function usePollWhileShown<T>(load: () => Promise<T>, intervalMs: number, shown: number): Reading<T> {
   const [state, setState] = useState<Loadable<T>>({ status: "loading" });
+  const [readAt, setReadAt] = useState(0);
   useEffect(() => {
-    if (!open) {
+    if (shown === 0) {
       return;
-    }
-    // The overall status is never judged from the last open's reading.
-    if (resetOnOpen) {
-      setState({ status: "loading" });
     }
     const poller = startPolling({
       load,
       intervalMs,
-      onSuccess: (value) => setState({ status: "ready", value }),
+      onSuccess: (value) => {
+        setState({ status: "ready", value });
+        setReadAt(shown);
+      },
       onError: (error) => setState((current) => failed(current, error)),
     });
     return () => poller.stop();
-  }, [load, intervalMs, open, resetOnOpen]);
-  return state;
+  }, [load, intervalMs, shown]);
+  return { state, old: readAt !== shown };
 }
 
 /**
@@ -134,17 +146,17 @@ function usePollWhileShown<T>(load: () => Promise<T>, intervalMs: number, open: 
 export function usePopover(loaders: PopoverLoaders = defaultLoaders) {
   const shown = useShown();
   const layoutState = useReadWhenShown(loaders.layout, shown);
-  const layout = layoutState.status === "ready" ? layoutState.value : layoutState.status === "error" && layoutState.last ? layoutState.last : DEFAULT_LAYOUT;
+  const layout = layoutState.state.status === "ready" ? layoutState.state.value : layoutState.state.status === "error" && layoutState.state.last ? layoutState.state.last : DEFAULT_LAYOUT;
   // The popover samples slower than the System page (1 s): it is glanced at, not watched.
   // A changed interval restarts the one poller through the effect's dependencies.
   const { activityMs, metricsMs } = refreshIntervals(layout.refresh);
-  const activity = usePollWhileShown(loaders.activity, activityMs, shown > 0, true);
-  const metrics = usePollWhileShown(loaders.metrics, metricsMs, shown > 0);
+  const activity = usePollWhileShown(loaders.activity, activityMs, shown);
+  const metrics = usePollWhileShown(loaders.metrics, metricsMs, shown);
   const details = useReadWhenShown(loaders.details, shown);
   const overview = useReadWhenShown(loaders.overview, shown);
   const review = useReadWhenShown(loaders.review, shown);
   const quarantine = useReadWhenShown(loaders.quarantine, shown);
-  const issues = useReadWhenShown(loaders.issues, shown, true);
+  const issues = useReadWhenShown(loaders.issues, shown);
   const [failedAction, setFailedAction] = useState(false);
   const { open, hide, quit, lock } = loaders;
 
@@ -163,7 +175,18 @@ export function usePopover(loaders: PopoverLoaders = defaultLoaders) {
     return () => window.removeEventListener("keydown", onKey);
   }, [hide, run]);
 
-  const data = buildPopover({ activity, metrics, details, overview, review, quarantine, issues, nowMs: Date.now() });
+  const data = buildPopover({
+    activity: activity.state,
+    metrics: metrics.state,
+    details: details.state,
+    overview: overview.state,
+    review: review.state,
+    quarantine: quarantine.state,
+    issues: issues.state,
+    activityIsOld: activity.old,
+    issuesIsOld: issues.old,
+    nowMs: Date.now(),
+  });
   return {
     data,
     /** An action could not reach Kleari; the popover says so. */

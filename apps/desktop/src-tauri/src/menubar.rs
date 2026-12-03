@@ -243,8 +243,30 @@ fn toggle_popover(app: &AppHandle, icon: Rect) {
             let _ = window.set_position(at);
         }
     }
-    let _ = window.show();
+    show_with_fade(&window);
     let _ = window.set_focus();
+}
+
+/// Shows the popover with macOS's own short fade, so it doesn't snap into place. Must run on
+/// the main thread, as the menu-bar item's clicks do.
+#[cfg(target_os = "macos")]
+fn show_with_fade(window: &tauri::WebviewWindow) {
+    use objc2_app_kit::{NSAnimatablePropertyContainer, NSWindow};
+
+    let Ok(pointer) = window.ns_window() else {
+        let _ = window.show();
+        return;
+    };
+    // SAFETY: Tauri's pointer to this live window's `NSWindow`, used on the main thread.
+    let native: &NSWindow = unsafe { &*pointer.cast() };
+    native.setAlphaValue(0.0);
+    let _ = window.show();
+    native.animator().setAlphaValue(1.0);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn show_with_fade(window: &tauri::WebviewWindow) {
+    let _ = window.show();
 }
 
 /// A rectangle in points (logical pixels).

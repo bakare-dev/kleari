@@ -20,6 +20,15 @@ test("while loading or failed it is checking, never good", () => {
   assert.equal(status({ activityReady: false, issuesReady: false }), "checking");
 });
 
+test("readings still on screen from the last opening are not judged", () => {
+  const old = { pressure: "critical", issues: [issue("criticalDiskSpace")] };
+  assert.equal(status({ ...old, activityIsOld: true, issuesIsOld: true }), "checking");
+  // Whichever has been read again counts at once.
+  assert.equal(status({ ...old, issuesIsOld: true }), "critical");
+  assert.equal(status({ ...old, issues: [issue("lowDiskSpace")], activityIsOld: true }), "attention");
+  assert.equal(status({ activityIsOld: true }), "checking");
+});
+
 test("an info-only issue does not stop it being good", () => {
   assert.equal(status({ issues: [issue("cleanupDue", { severity: "info" })] }), "good");
 });

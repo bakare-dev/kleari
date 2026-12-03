@@ -26,14 +26,18 @@ export function overallStatus(input: {
   issuesReady: boolean;
   pressure: MemoryPressure | null;
   issues: readonly Issue[];
+  /** Still the last opening's reading, shown while the new one is on its way: not judged. */
+  activityIsOld?: boolean;
+  issuesIsOld?: boolean;
 }): OverallStatus {
-  const warnings = input.issues.filter((issue) => issue.severity === "warning");
+  const pressure = input.activityIsOld ? null : input.pressure;
+  const warnings = (input.issuesIsOld ? [] : input.issues).filter((issue) => issue.severity === "warning");
   const kind: StatusKind =
-    input.pressure === "critical" || warnings.some((issue) => CRITICAL_KINDS.includes(issue.kind))
+    pressure === "critical" || warnings.some((issue) => CRITICAL_KINDS.includes(issue.kind))
       ? "critical"
-      : input.pressure === "warning" || warnings.length > 0
+      : pressure === "warning" || warnings.length > 0
         ? "attention"
-        : input.activityReady && input.issuesReady
+        : input.activityReady && input.issuesReady && !input.activityIsOld && !input.issuesIsOld
           ? "good"
           : "checking";
   return { kind, label: labels[kind] };

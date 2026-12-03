@@ -289,6 +289,9 @@ export function buildPopover(input: {
   review: Loadable<ReviewList>;
   quarantine: Loadable<QuarantineList>;
   issues: Loadable<Issue[]>;
+  /** Shown from the last opening, not yet read again. */
+  activityIsOld?: boolean;
+  issuesIsOld?: boolean;
   nowMs: number;
 }): PopoverData {
   const activity = value(input.activity);
@@ -299,6 +302,8 @@ export function buildPopover(input: {
       issuesReady: input.issues.status === "ready",
       pressure: activity?.memoryPressure.status === "available" ? activity.memoryPressure.value : null,
       issues: known,
+      activityIsOld: input.activityIsOld,
+      issuesIsOld: input.issuesIsOld,
     }),
     gauges: gauges(input),
     network: networkRates(input.activity),
