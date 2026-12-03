@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { androidSdkWhenOffered, resolveRules, reviewIdsFor } from "../src/features/developer/entryRules.ts";
+import { androidAvdWhenOffered, androidSdkWhenOffered, resolveRules, reviewIdsFor } from "../src/features/developer/entryRules.ts";
 
 const sdk = { risk: "info", inspectOnly: true, after: "Size only.", whenOffered: androidSdkWhenOffered };
 
@@ -16,6 +16,13 @@ test("an offered Android SDK is check first, never low risk, and says what remov
   assert.equal(rules.inspectOnly, false);
   assert.equal(rules.after, "Kleari didn't find Android Studio; if you keep it somewhere unusual, leave this alone. Other tools such as Flutter, React Native, Gradle or IntelliJ IDEA may still use this SDK; removing it means downloading it again.");
   assert.deepEqual(reviewIdsFor(rules.inspectOnly, "abc"), ["abc"]);
+});
+
+test("offered emulators are check first and say their saved data goes", () => {
+  const rules = resolveRules({ ...sdk, whenOffered: androidAvdWhenOffered }, "abc");
+  assert.equal(rules.risk, "check");
+  assert.equal(rules.inspectOnly, false);
+  assert.match(rules.after, /everything saved in them .* nothing recreates them/);
 });
 
 test("a fixed information-only row stays so even with a review item", () => {

@@ -2379,7 +2379,7 @@ fn a_scans_findings_are_counted_once_before_anything_is_made_from_them() {
 }
 
 #[test]
-fn the_android_sdk_is_check_first_without_android_studio_and_emulators_never_move() {
+fn the_android_sdk_is_check_first_without_android_studio() {
     let absent = Facts {
         android_studio_absent: true,
         ..facts("sdk")
@@ -2406,9 +2406,73 @@ fn the_android_sdk_is_check_first_without_android_studio_and_emulators_never_mov
         policy::assess(&sdk, &facts("sdk")).why_not,
         Some(WhyNot::ManageInAndroidStudio)
     );
+}
+
+#[test]
+fn emulators_are_check_first_without_android_studio_and_held_while_one_runs() {
+    let avd = Kind::Catalog("androidAvd");
+    let absent = Facts {
+        android_studio_absent: true,
+        ..facts("avd")
+    };
+    let offered = policy::assess(&avd, &absent);
     assert_eq!(
-        policy::assess(&Kind::Catalog("androidAvd"), &absent).why_not,
+        (offered.risk, offered.eligibility, offered.why_not),
+        (Risk::Medium, Eligibility::Eligible, None)
+    );
+    let running = policy::assess(
+        &avd,
+        &Facts {
+            project_active: true,
+            ..absent
+        },
+    );
+    assert_eq!(
+        (running.eligibility, running.why_not),
+        (Eligibility::NotNow, Some(WhyNot::OpenInApp))
+    );
+    assert_eq!(
+        policy::assess(&avd, &facts("avd")).why_not,
         Some(WhyNot::ManageInAndroidStudio)
+    );
+}
+
+/// The prepared emulators item is held the same ways the SDK is.
+#[test]
+fn prepared_emulators_are_held_when_one_runs_or_android_studio_is_installed() {
+    let home = Home::new("avd-held");
+    let image = home.write(".android/avd/Pixel.avd/userdata.img", 2_000_000);
+    let history = home.history();
+    let home_path = home.home();
+    let applications = home_path.join("Applications");
+    fs::create_dir_all(&applications).expect("apps");
+    let apps = [applications.clone()];
+    let eligibility = |open: Option<&OpenPaths>| {
+        let items = android_items(
+            &home_path,
+            &history,
+            &apps,
+            open,
+            "androidAvd",
+            ".android/avd",
+        );
+        (items[0].assessment.eligibility, items[0].assessment.why_not)
+    };
+    assert_eq!(
+        eligibility(Some(&NOTHING_OPEN)),
+        (Eligibility::Eligible, None)
+    );
+    assert_eq!(
+        eligibility(Some(&OpenPaths::from_paths(vec![image]))),
+        (Eligibility::NotNow, Some(WhyNot::OpenInApp))
+    );
+    install_studio(&applications);
+    assert_eq!(
+        eligibility(Some(&NOTHING_OPEN)),
+        (
+            Eligibility::InspectOnly,
+            Some(WhyNot::ManageInAndroidStudio)
+        )
     );
 }
 
@@ -2419,11 +2483,29 @@ fn sdk_items(
     apps: &[PathBuf],
     open: Option<&OpenPaths>,
 ) -> Vec<Candidate> {
-    let sdk = home.join("Library/Android/sdk");
+    android_items(
+        home,
+        history,
+        apps,
+        open,
+        "androidSdk",
+        "Library/Android/sdk",
+    )
+}
+
+fn android_items(
+    home: &Path,
+    history: &History,
+    apps: &[PathBuf],
+    open: Option<&OpenPaths>,
+    id: &'static str,
+    folder: &str,
+) -> Vec<Candidate> {
+    let path = home.join(folder);
     let item = crate::developer::ReviewItem {
-        id: "sdk".to_owned(),
-        kind: crate::developer::ReviewKind::Cache("androidSdk"),
-        stat: stat_path(&sdk).expect("stat"),
+        id: id.to_owned(),
+        kind: crate::developer::ReviewKind::Cache(id),
+        stat: stat_path(&path).expect("stat"),
         measured: crate::developer::Measured {
             bytes: 2_000_000,
             files: 1,
@@ -2431,7 +2513,7 @@ fn sdk_items(
             parts: Vec::new(),
             newest_modified_s: 0,
         },
-        path: sdk,
+        path,
     };
     super::intake::Intake {
         home,

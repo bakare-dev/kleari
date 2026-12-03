@@ -315,9 +315,9 @@ impl Intake<'_> {
             .filter(|item| !crate::preferences::touches_excluded(&item.path, self.excluded))
             .map(|item| {
                 let (kind, facts, name, project) = match item.kind {
-                    // The SDK is its own "project": not moved while anything in it is open
-                    // (adb, an emulator, Gradle).
-                    ReviewKind::Cache(id) if id == android::SDK_ID => (
+                    // The SDK and the emulators folder are each their own "project": not moved
+                    // while anything in them is open (adb, a running emulator, Gradle).
+                    ReviewKind::Cache(id) if android::managed_by_studio(id) => (
                         Kind::Catalog(id),
                         StoredFacts {
                             android_studio_absent: android::studio_absent(

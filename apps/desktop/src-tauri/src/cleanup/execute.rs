@@ -106,7 +106,7 @@ impl Checks<'_> {
         let same_volume = self.store_dev.is_some_and(|dev| dev == item.identity.dev);
         let file_name = super::display_name_of(&item.path);
         let mut facts = item.facts;
-        if item.kind == policy::Kind::Catalog(android::SDK_ID) {
+        if matches!(item.kind, policy::Kind::Catalog(id) if android::managed_by_studio(id)) {
             facts.android_studio_absent = android::studio_absent(Some(self.home), self.app_folders);
         }
         item.eligible()

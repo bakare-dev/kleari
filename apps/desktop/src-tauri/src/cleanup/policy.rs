@@ -797,7 +797,19 @@ fn assess_catalog(id: &str, facts: &Facts<'_>) -> Assessment {
             Certainty::Medium,
             vec![ok(E::Toolchain), warn(E::ReinstallNeeded)],
         ),
-        // Emulator user data, and an SDK reinstalled through Android Studio's SDK Manager.
+        // Emulators hold saved data nothing recreates: yours to remove only without Android
+        // Studio, and not while one is running.
+        "androidAvd" if facts.android_studio_absent && facts.project_active => blocked(
+            Risk::Medium,
+            Certainty::High,
+            Eligibility::NotNow,
+            WhyNot::OpenInApp,
+            vec![warn(E::LosesAppData), warn(E::OpenInApp)],
+        ),
+        "androidAvd" if facts.android_studio_absent => {
+            eligible(Risk::Medium, Certainty::Medium, vec![warn(E::LosesAppData)])
+        }
+        // With Android Studio, emulators and the SDK are managed there.
         "androidAvd" => blocked(
             Risk::Medium,
             Certainty::High,

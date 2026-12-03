@@ -28,28 +28,29 @@ quarantine (restorable) or permanent delete.
 | Rust toolchains | `~/.rustup/toolchains` | `rustup` reinstalls | Medium | Yes |
 | Go module cache | `~/go/pkg/mod` | `go`, on the next build | Low | Yes |
 | Go build cache | `~/Library/Caches/go-build` | `go`, on the next build | Low | Yes |
-| Android emulators (AVD) | `~/.android/avd` | Not recreated: holds emulator user data | Medium | Inspect only |
+| Android emulators (AVD) | `~/.android/avd` | Not recreated: holds emulator user data | Medium | Only without Android Studio, and not while an emulator is open |
 | Android SDK | `~/Library/Android/sdk` | Downloading it again (Android Studio, command-line tools) | Medium | Only without Android Studio, and not while anything in it is open |
 
 Inspect only means listed and sized, never selectable and never moved. Manage those in Xcode
 or Android Studio.
 
-### Android SDK
+### Android SDK and emulators
 
-While Android Studio is installed the SDK is inspect only. Android Studio is looked for by
+While Android Studio is installed the SDK and the emulators are inspect only. Android Studio is looked for by
 its bundle ID (`com.google.android.studio`, including preview builds, under any name): macOS
 is asked where apps with that ID are, wherever they are kept, and Kleari also reads
 `/Applications`, `/Applications/Utilities`, `~/Applications` and their subfolders, and the
 folder older JetBrains Toolbox versions use. A copy in the Trash doesn't count. If any of
 those folders can't be read, it counts as installed. A copy macOS has never registered, kept
-outside those folders, isn't found, so check before removing the SDK.
+outside those folders, isn't found, so check before removing either.
 
-Without Android Studio the SDK can be selected as "Check first": it is never preselected or
-picked by "Select low risk", and it goes through the same preview as other items.
-Command-line tools such as Flutter, React Native or Gradle may still use it, and removing it
-means downloading it again. It is held while anything in it is open (adb, an emulator,
-Gradle). Both checks run again at preview and before it is moved or deleted. Cleanup scans
-never list it.
+Without Android Studio each can be selected as "Check first": never preselected or picked by
+"Select low risk", and it goes through the same preview as other items. Command-line tools
+such as Flutter, React Native or Gradle may still use the SDK, and removing it means
+downloading it again. The emulators folder holds your virtual devices and everything saved in
+them, which nothing recreates. Each is held while anything in it is open (adb, a running
+emulator, Gradle). Both checks run again at preview and before it is moved or deleted.
+Cleanup scans never list them.
 
 ## Projects (found by marker file)
 
@@ -98,5 +99,4 @@ request. Kleari never removes Docker volumes, containers or images.
 - Source code, and any `.git` folder.
 - Anything under `Library/Application Support`, Mail, Messages, iCloud or Group Containers.
 - Anything reached through a symlink, on a non-local volume, or in a folder excluded in Settings.
-- Android emulator data (`~/.android/avd`): listed, never moved. The Android SDK: never
-  moved while Android Studio is installed.
+- The Android SDK and emulator data: never moved while Android Studio is installed.

@@ -300,12 +300,21 @@ fn scan_with(
         &mut review,
         &mut progress,
     );
-    // The Android SDK can be sent to removal only without Android Studio; checked again
-    // when it is prepared and before it moves.
-    if let Some(sdk) = caches.iter_mut().find(|cache| cache.id == android::SDK_ID) {
-        if !android::studio_absent(home, app_folders) {
-            review.retain(|item| item.kind != ReviewKind::Cache(android::SDK_ID));
-            sdk.review_id = None;
+    // The Android SDK and emulators can be sent to removal only without Android Studio;
+    // checked again when they are prepared and before they move.
+    if caches
+        .iter()
+        .any(|cache| android::managed_by_studio(cache.id))
+        && !android::studio_absent(home, app_folders)
+    {
+        review.retain(
+            |item| !matches!(item.kind, ReviewKind::Cache(id) if android::managed_by_studio(id)),
+        );
+        for cache in caches
+            .iter_mut()
+            .filter(|cache| android::managed_by_studio(cache.id))
+        {
+            cache.review_id = None;
         }
     }
 

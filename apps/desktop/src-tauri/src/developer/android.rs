@@ -1,10 +1,13 @@
-//! Whether Android Studio is installed. Without it, the Android SDK may be removed; with it,
-//! or when that can't be told, the SDK stays inspect only.
+//! Whether Android Studio is installed. Without it, the Android SDK and emulators may be
+//! removed; with it, or when that can't be told, they stay inspect only.
 
 use std::path::{Path, PathBuf};
 
-/// The catalog ID of the Android SDK.
-pub const SDK_ID: &str = "androidSdk";
+/// Whether the catalog entry `id` (the SDK or the emulators) is Android Studio's to manage
+/// while it is installed.
+pub fn managed_by_studio(id: &str) -> bool {
+    matches!(id, "androidSdk" | "androidAvd")
+}
 
 /// Android Studio's bundle ID; preview and canary builds add a suffix.
 const STUDIO_ID: &str = "com.google.android.studio";
@@ -197,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn the_scan_offers_the_sdk_only_without_android_studio_and_never_changes_avd() {
+    fn the_scan_offers_the_sdk_and_emulators_only_without_android_studio() {
         let fixture = Fixture::new("scan");
         for relative in [
             "Library/Android/sdk/platforms/a.jar",
@@ -208,7 +211,7 @@ mod tests {
             std::fs::write(path, vec![1_u8; 1_500_000]).expect("file");
         }
         let apps = [fixture.0.join("Applications")];
-        let sdk_offered = || {
+        let offered = |id: &str| {
             let cancel = std::sync::atomic::AtomicBool::new(false);
             let scan = super::super::scan_with(
                 &apps,
@@ -223,17 +226,16 @@ mod tests {
             let cache = scan
                 .caches
                 .iter()
-                .find(|cache| cache.id == "androidSdk")
-                .expect("sdk listed");
-            let kept = scan
-                .review_items
-                .iter()
-                .any(|item| matches!(item.kind, super::super::ReviewKind::Cache("androidSdk")));
+                .find(|cache| cache.id == id)
+                .expect("listed");
+            let kept = scan.review_items.iter().any(
+                |item| matches!(item.kind, super::super::ReviewKind::Cache(kind) if kind == id),
+            );
             assert_eq!(cache.review_id.is_some(), kept);
             kept
         };
-        assert!(sdk_offered());
+        assert!(offered("androidSdk") && offered("androidAvd"));
         fixture.app("Applications/Android Studio.app", STUDIO_ID);
-        assert!(!sdk_offered());
+        assert!(!offered("androidSdk") && !offered("androidAvd"));
     }
 }
