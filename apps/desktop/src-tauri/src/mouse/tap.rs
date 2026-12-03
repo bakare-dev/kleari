@@ -109,9 +109,18 @@ impl Context {
     }
 }
 
-/// Whether macOS lets Kleari change input (Accessibility).
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    /// A Carbon `Boolean`: 0 or 1. Takes nothing and prompts for nothing.
+    fn AXIsProcessTrusted() -> u8;
+}
+
+/// Whether macOS lets Kleari change input (Accessibility), as it is now. Not
+/// `CGPreflightPostEventAccess`: a running app keeps getting that one's first answer, so access
+/// granted (or withdrawn) later went unseen until Kleari was restarted.
 pub fn allowed() -> bool {
-    objc2_core_graphics::CGPreflightPostEventAccess()
+    // SAFETY: no arguments and no ownership; it only reads this process's permission.
+    unsafe { AXIsProcessTrusted() != 0 }
 }
 
 /// Asks macOS for Accessibility access: it shows its own prompt the first time and lists

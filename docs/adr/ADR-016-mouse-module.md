@@ -41,7 +41,9 @@
     come back at the next launch. Cost: one wake a second while a tap is on, and anything
     unsaved at that moment is lost. Tested with simulated stalls, not by blocking real input.
   - **Permission.** macOS allows an active tap only once the user turns Kleari on under
-    Privacy & Security › Accessibility (`CGPreflightPostEventAccess`). The Mouse page explains
+    Privacy & Security › Accessibility, read with `AXIsProcessTrusted`
+    (`CGPreflightPostEventAccess`, used up to 1.1.0, keeps a running app's first answer, so a
+    later grant or withdrawal went unseen until a restart). The Mouse page explains
     what is seen and why before asking (`CGRequestPostEventAccess`, macOS's own prompt the first
     time), offers the System Settings pane, and notices by itself (every 2 s while waiting, and
     when the window comes forward) once it is allowed. Without it nothing is changed. While the

@@ -6,6 +6,10 @@ All notable user-facing changes to Kleari are documented here. This file follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Turning on Accessibility for Kleari is now noticed while it is running. It kept showing "not granted" until Kleari was restarted.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added
